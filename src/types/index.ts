@@ -25,16 +25,31 @@ export interface HolderOwnerEntry {
   owner: string;
   percentage: number;
   isProgram: boolean;
+  label?: string; // description for program-controlled entries
 }
 
 // Aggregated owner concentration from top-20 token accounts
 export interface HolderOwnerConcentration {
   top5Share: number;
-  top10Share: number;
+  top10Share: number;    // alias for walletShare (backward compat)
+  walletShare: number;   // wallet-only top-10 share
+  combinedShare: number; // wallet + unknown programs share (conservative figure)
   largestOwner: HolderOwnerEntry | null;
-  owners: HolderOwnerEntry[];        // top 10 wallet owners (excluding PDAs and DEX programs)
-  programVaults: HolderOwnerEntry[]; // PDAs and known DEX programs (pools, bonding curves)
+  owners: HolderOwnerEntry[];           // top 10 wallet owners
+  programVaults: HolderOwnerEntry[];    // known DEX programs / bonding curves
+  unknownPrograms: HolderOwnerEntry[];  // off-curve PDAs not matching known programs
   note: string;
+}
+
+export interface PoolSummary {
+  address: string | null;
+  name: string;
+  dex: string;
+  priceUsd: number | null;
+  liquidityUsd: number;
+  volume24h: number | null;
+  ageDays: number | null;
+  quoteTokenMint: string | null;
 }
 
 export type IdentityVerdict =
@@ -103,6 +118,9 @@ export interface TokenScanResult {
 
   // Owner-level holder concentration (from top-20 token accounts)
   holderOwners: HolderOwnerConcentration | null;
+
+  // Top pools for the Market section
+  topPools: PoolSummary[];
 
   // Scoring
   score: RiskScoreBreakdown;

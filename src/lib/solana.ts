@@ -336,7 +336,8 @@ interface ParsedTokenAccountInfo {
 
 export async function getHolderOwners(
   holders: LargestHolder[],
-  supply: string | null
+  supply: string | null,
+  knownPoolAddresses?: Set<string>,
 ): Promise<HolderOwnerConcentration | null> {
   if (holders.length === 0 || !supply) return null;
 
@@ -360,9 +361,13 @@ export async function getHolderOwners(
     return null;
   }
 
-  // Group balances: wallet owners vs. program-controlled (PDAs + known DEX programs)
+  // Three-way classification:
+  // walletMap        → on-curve, not known DEX/pool
+  // programMap       → known DEX program OR matches a known pool address
+  // unknownProgramMap → off-curve PDA, not matching known DEX/pool
   const walletMap = new Map<string, bigint>();
   const programMap = new Map<string, bigint>();
+  const unknownProgramMap = new Map<string, bigint>();
 
   for (let i = 0; i < holders.length; i++) {
     const holder = holders[i];
@@ -384,9 +389,15 @@ export async function getHolderOwners(
     try { amount = BigInt(holder.amount); } catch { continue; }
     if (amount === BigInt(0)) continue;
 
-    // PDAs (off-curve) and known DEX programs → program-controlled vaults
-    if (isOwnerPDA(owner) || KNOWN_DEX_PROGRAMS.has(owner)) {
+    const isKnownDex = KNOWN_DEX_PROGRAMS.has(owner);
+    const isKnownPool =
+      (knownPoolAddresses?.has(holder.address) ?? false) ||
+      (knownPoolAddresses?.has(owner) ?? false);
+
+    if (isKnownDex || isKnownPool) {
       programMap.set(owner, (programMap.get(owner) ?? BigInt(0)) + amount);
+    } else if (isOwnerPDA(owner)) {
+      unknownProgramMap.set(owner, (unknownProgramMap.get(owner) ?? BigInt(0)) + amount);
     } else {
       walletMap.set(owner, (walletMap.get(owner) ?? BigInt(0)) + amount);
     }
@@ -403,15 +414,29 @@ export async function getHolderOwners(
     .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
     .map(([owner, amount]) => ({ owner, percentage: pct(amount), isProgram: true }));
 
+  const unknownProgramsSorted = Array.from(unknownProgramMap.entries())
+    .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+    .map(([owner, amount]) => ({
+      owner,
+      percentage: pct(amount),
+      isProgram: true,
+      label: "program-controlled (may be a multisig, vesting or locker)",
+    }));
+
   const top5Share = Math.round(sorted.slice(0, 5).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
-  const top10Share = Math.round(sorted.slice(0, 10).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
+  const walletShare = Math.round(sorted.slice(0, 10).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
+  const unknownShare = Math.round(unknownProgramsSorted.reduce((s, o) => s + o.percentage, 0) * 10) / 10;
+  const combinedShare = Math.round((walletShare + unknownShare) * 10) / 10;
 
   return {
     top5Share,
-    top10Share,
+    top10Share: walletShare,
+    walletShare,
+    combinedShare,
     largestOwner: sorted[0] ?? null,
     owners: sorted.slice(0, 10),
     programVaults,
+    unknownPrograms: unknownProgramsSorted.slice(0, 10),
     note: "Based on the 20 largest token accounts",
   };
 }

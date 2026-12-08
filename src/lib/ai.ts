@@ -183,9 +183,11 @@ function getCategoryLabel(checkId: string): string {
     metadata_mutability: "Contract",
     liquidity: "Liquidity",
     pool_age: "Liquidity",
+    liquidity_concentration: "Liquidity",
+    price_dispersion: "Liquidity",
     holder_concentration: "Holders",
-    holder_owners: "Holders",
     buy_sell_ratio: "Trading",
+    trading_concentration: "Trading",
   };
   return map[checkId] ?? "Other";
 }

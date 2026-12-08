@@ -1,7 +1,13 @@
 import { THRESHOLDS } from "@/config/thresholds";
 import type { SecurityCheck, CheckStatus, CheckEvidence, TokenExtension, TokenMetadata, HolderOwnerConcentration, IdentityVerdict } from "@/types";
-import type { TokenSecurityInfo, PoolData } from "./coingecko";
+import type { TokenSecurityInfo, PoolData, TradeData } from "./coingecko";
 import type { MintAccountInfo, LargestHolder, RawToken2022Extension } from "./solana";
+
+const KNOWN_QUOTE_MINTS = new Set([
+  "So11111111111111111111111111111111111111112",         // Wrapped SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",      // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",       // USDT
+]);
 
 function check(
   id: string,
@@ -21,6 +27,7 @@ export interface SecurityInputs {
   tokenMetadata: TokenMetadata | null;
   holderOwners: HolderOwnerConcentration | null;
   verdict: IdentityVerdict;
+  tradeData: TradeData | null;
 }
 
 function resolveAuthority(
@@ -364,9 +371,13 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
 
   const ho = inputs.holderOwners;
   if (ho) {
-    // Primary: deduplicated owner-level concentration (excludes PDAs and DEX vaults)
-    const pct = ho.top10Share;
-    const label = `${pct.toFixed(1)}% (top 10 owners)`;
+    // For verified tokens: wallet-only share (team/treasury wallets are legitimate)
+    // For all others: combined share including unknown programs (more conservative)
+    const useWalletOnly = inputs.verdict === "verified";
+    const pct = useWalletOnly ? ho.walletShare : ho.combinedShare;
+    const label = useWalletOnly
+      ? `${pct.toFixed(1)}% (top 10 owners)`
+      : `${pct.toFixed(1)}% (wallets + program-controlled)`;
     const ev: CheckEvidence = { rawValue: label, dataSource: "Solana RPC", observedAt };
     if (pct > 50) {
       checks.push(check("holder_concentration", "Holder concentration", verifiedCap, label, ev));
@@ -413,30 +424,244 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     }
   }
 
-  // ── Buy/sell imbalance ────────────────────────────────────────────────────
+  // ── Buy/sell ratio (prefers unique buyer/seller counts when available) ─────
   const txns = pool?.transactions?.h24;
-  const buys = txns?.buys ?? null;
-  const sells = txns?.sells ?? null;
+  const uniqueBuyers = txns?.buyers;
+  const uniqueSellers = txns?.sellers;
+  const rawBuys = txns?.buys ?? null;
+  const rawSells = txns?.sells ?? null;
 
-  if (buys === null || sells === null) {
-    checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "unavailable", null, {
+  const countA = uniqueBuyers !== undefined ? uniqueBuyers : rawBuys;
+  const countB = uniqueSellers !== undefined ? uniqueSellers : rawSells;
+  const isUnique = uniqueBuyers !== undefined;
+
+  if (countA === null || countB === null) {
+    checks.push(check("buy_sell_ratio", "Buyer/seller ratio (24h)", "unavailable", null, {
       rawValue: null,
       dataSource: "CoinGecko",
       observedAt,
     }));
   } else {
-    const rawLabel = `${buys} buys / ${sells} sells`;
+    const rawLabel = isUnique
+      ? `${countA} unique buyers / ${countB} unique sellers`
+      : `${countA} buys / ${countB} sells`;
     const ev: CheckEvidence = { rawValue: rawLabel, dataSource: "CoinGecko", observedAt };
-    const minSide = Math.min(buys, sells);
-    const maxSide = Math.max(buys, sells);
+    const minSide = Math.min(countA, countB);
+    const maxSide = Math.max(countA, countB);
     const ratio = minSide > 0 ? maxSide / minSide : maxSide > 0 ? Infinity : 1;
 
     if (ratio <= THRESHOLDS.buySellRatio.balanced) {
-      checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "pass", rawLabel, ev));
+      checks.push(check("buy_sell_ratio", "Buyer/seller ratio (24h)", "pass", rawLabel, ev));
     } else if (ratio < THRESHOLDS.buySellRatio.imbalanced) {
-      checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "warning", rawLabel, ev));
+      checks.push(check("buy_sell_ratio", "Buyer/seller ratio (24h)", "warning", rawLabel, ev));
     } else {
-      checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "fail", rawLabel, ev));
+      checks.push(check("buy_sell_ratio", "Buyer/seller ratio (24h)", "fail", rawLabel, ev));
+    }
+  }
+
+  // ── Liquidity concentration ───────────────────────────────────────────────
+  if (poolsData.length === 0) {
+    checks.push(check("liquidity_concentration", "Liquidity quality", "unavailable", null, {
+      rawValue: null,
+      dataSource: "CoinGecko",
+      observedAt,
+    }));
+  } else {
+    const totalLiq = poolsData.reduce(
+      (s, p) => s + (parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0),
+      0
+    );
+    // Find the pool with the highest liquidity
+    const largestPoolEntry = poolsData.reduce((max, p) => {
+      const liq = parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0;
+      return liq > (parseFloat(max.attributes?.reserve_in_usd ?? "0") || 0) ? p : max;
+    }, poolsData[0]);
+    const largestLiq = parseFloat(largestPoolEntry.attributes?.reserve_in_usd ?? "0") || 0;
+    const largestShare = totalLiq > 0 ? (largestLiq / totalLiq) * 100 : 0;
+
+    // Quote asset check on the largest pool
+    const quoteId = largestPoolEntry.relationships?.quote_token?.data?.id ?? "";
+    const quoteMint = quoteId.startsWith("solana_") ? quoteId.slice(7) : quoteId;
+    const isStandardQuote = !quoteMint || KNOWN_QUOTE_MINTS.has(quoteMint);
+
+    // Liquidity / valuation ratio
+    const fdv = parseFloat(largestPoolEntry.attributes?.fdv_usd ?? "0") || 0;
+    const mcap = parseFloat(largestPoolEntry.attributes?.market_cap_usd ?? "0") || 0;
+    const valuation = mcap || fdv;
+    const liqMcapRatio = valuation > 0 ? (totalLiq / valuation) * 100 : null;
+
+    // Vol/liq ratio on young pool (uses top-volume pool)
+    const vol24h = parseFloat(poolsData[0].attributes?.volume_usd?.h24 ?? "0") || 0;
+    const createdAt0 = poolsData[0].attributes?.pool_created_at;
+    const ageMs0 = createdAt0 ? Date.now() - new Date(createdAt0).getTime() : Infinity;
+    const ageDays0 = ageMs0 / 86_400_000;
+    const volLiqRatio = totalLiq > 0 ? vol24h / totalLiq : 0;
+
+    const warnings: string[] = [];
+    let lcStatus: CheckStatus = "pass";
+
+    if (poolsData.length > 1 && largestShare > THRESHOLDS.liquidityConcentration.maxPoolShareWarning) {
+      warnings.push(`${largestShare.toFixed(0)}% of liquidity in one pool`);
+      lcStatus = "warning";
+    }
+    if (!isStandardQuote) {
+      warnings.push("unusual quote asset");
+      if (lcStatus === "pass") lcStatus = "warning";
+    }
+    if (liqMcapRatio !== null && liqMcapRatio < THRESHOLDS.liquidityConcentration.liqMcapRatioWarning) {
+      warnings.push(`${liqMcapRatio.toFixed(2)}% liq/valuation`);
+      if (lcStatus === "pass") lcStatus = "warning";
+    }
+    if (volLiqRatio > THRESHOLDS.liquidityConcentration.volLiqRatioYoungPoolInfo && ageDays0 < 30) {
+      warnings.push(`${volLiqRatio.toFixed(0)}× vol/liq ratio`);
+      if (lcStatus === "pass") lcStatus = "info";
+    }
+
+    const lcRaw = warnings.length > 0
+      ? warnings.join("; ")
+      : `${poolsData.length} pool${poolsData.length !== 1 ? "s" : ""}, ${largestShare.toFixed(0)}% in top pool`;
+
+    checks.push(check("liquidity_concentration", "Liquidity quality", lcStatus, lcRaw, {
+      rawValue: lcRaw,
+      dataSource: "CoinGecko",
+      observedAt,
+    }));
+  }
+
+  // ── Cross-pool price comparison ───────────────────────────────────────────
+  const eligibleForPrice = poolsData.filter(
+    (p) => (parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0) >= THRESHOLDS.priceDispersion.minLiqForComparison
+  );
+
+  if (eligibleForPrice.length < 2) {
+    checks.push(check("price_dispersion", "Cross-pool price", "unavailable", null, {
+      rawValue: null,
+      dataSource: "CoinGecko",
+      observedAt,
+    }));
+  } else {
+    const pricesWithLiq = eligibleForPrice
+      .map((p) => ({
+        price: parseFloat(p.attributes?.base_token_price_usd ?? "0") || 0,
+        liq: parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0,
+      }))
+      .filter((x) => x.price > 0 && x.liq > 0);
+
+    if (pricesWithLiq.length < 2) {
+      checks.push(check("price_dispersion", "Cross-pool price", "unavailable", null, {
+        rawValue: null,
+        dataSource: "CoinGecko",
+        observedAt,
+      }));
+    } else {
+      // Volume-weighted median price
+      const totalLiqSum = pricesWithLiq.reduce((s, p) => s + p.liq, 0);
+      const priceSorted = [...pricesWithLiq].sort((a, b) => a.price - b.price);
+      let cumulative = 0;
+      let medianPrice = priceSorted[0].price;
+      for (const p of priceSorted) {
+        cumulative += p.liq;
+        if (cumulative >= totalLiqSum / 2) {
+          medianPrice = p.price;
+          break;
+        }
+      }
+
+      let maxDevPct = 0;
+      let outlierCount = 0;
+      for (const p of pricesWithLiq) {
+        const dev = (Math.abs(p.price - medianPrice) / medianPrice) * 100;
+        if (dev > THRESHOLDS.priceDispersion.deviationInfo) {
+          outlierCount++;
+          maxDevPct = Math.max(maxDevPct, dev);
+        }
+      }
+
+      if (outlierCount === 0) {
+        const pdRaw = "Prices consistent across pools";
+        checks.push(check("price_dispersion", "Cross-pool price", "pass", pdRaw, {
+          rawValue: pdRaw,
+          dataSource: "CoinGecko",
+          observedAt,
+        }));
+      } else {
+        const pdRaw = `${outlierCount} pool${outlierCount !== 1 ? "s" : ""} with >${THRESHOLDS.priceDispersion.deviationInfo}% price deviation (max ${maxDevPct.toFixed(1)}%)`;
+        const pdStatus: CheckStatus = maxDevPct > THRESHOLDS.priceDispersion.deviationWarning ? "warning" : "info";
+        checks.push(check("price_dispersion", "Cross-pool price", pdStatus, pdRaw, {
+          rawValue: pdRaw,
+          dataSource: "CoinGecko",
+          observedAt,
+        }));
+      }
+    }
+  }
+
+  // ── Trading concentration ─────────────────────────────────────────────────
+  const trades = inputs.tradeData?.data ?? [];
+  if (trades.length === 0) {
+    checks.push(check("trading_concentration", "Trading concentration", "unavailable", null, {
+      rawValue: null,
+      dataSource: "CoinGecko",
+      observedAt,
+    }));
+  } else {
+    const walletVols = new Map<string, number>();
+    let totalVol = 0;
+    let largestTradeVol = 0;
+
+    for (const trade of trades) {
+      const wallet = trade.attributes?.tx_from_address;
+      const vol = parseFloat(trade.attributes?.volume_in_usd ?? "0") || 0;
+      if (!wallet || vol <= 0) continue;
+      walletVols.set(wallet, (walletVols.get(wallet) ?? 0) + vol);
+      totalVol += vol;
+      largestTradeVol = Math.max(largestTradeVol, vol);
+    }
+
+    if (totalVol === 0) {
+      checks.push(check("trading_concentration", "Trading concentration", "unavailable", null, {
+        rawValue: null,
+        dataSource: "CoinGecko",
+        observedAt,
+      }));
+    } else {
+      const top5Vol = Array.from(walletVols.values())
+        .sort((a, b) => b - a)
+        .slice(0, 5)
+        .reduce((s, v) => s + v, 0);
+      const top5Pct = (top5Vol / totalVol) * 100;
+
+      const topPoolLiq = parseFloat(poolsData[0]?.attributes?.reserve_in_usd ?? "0") || 0;
+      const hasLargeTrade =
+        topPoolLiq > 0 &&
+        largestTradeVol > topPoolLiq * (THRESHOLDS.tradingConcentration.largeTradeInfo / 100);
+
+      const tcFindings: string[] = [];
+      let tcStatus: CheckStatus = "pass";
+
+      if (top5Pct > THRESHOLDS.tradingConcentration.top5Warning) {
+        tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume (concentrated trading activity)`);
+        tcStatus = "warning";
+      } else if (top5Pct > THRESHOLDS.tradingConcentration.top5Info) {
+        tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume`);
+        tcStatus = "info";
+      }
+
+      if (hasLargeTrade) {
+        const pctOfLiq = (largestTradeVol / topPoolLiq) * 100;
+        tcFindings.push(`single trade ${pctOfLiq.toFixed(0)}% of pool liquidity`);
+        if (tcStatus === "pass") tcStatus = "info";
+      }
+
+      const tcRaw = tcFindings.length > 0
+        ? tcFindings.join("; ")
+        : `top 5 wallets: ${top5Pct.toFixed(0)}% of volume`;
+
+      checks.push(check("trading_concentration", "Trading concentration", tcStatus, tcRaw, {
+        rawValue: tcRaw,
+        dataSource: "CoinGecko",
+        observedAt,
+      }));
     }
   }
 

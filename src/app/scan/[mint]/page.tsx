@@ -9,8 +9,14 @@ import { RiskScoreGauge } from "@/components/RiskScoreGauge";
 import { SecurityCheckRow } from "@/components/SecurityCheckRow";
 import { AiSummary } from "@/components/AiSummary";
 import { TokenExtensionsPanel } from "@/components/TokenExtensionsPanel";
+import { MarketSection } from "@/components/MarketSection";
 import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types";
 import { formatUsd } from "@/lib/format";
+
+const MARKET_CHECK_IDS = new Set([
+  "liquidity", "pool_age", "liquidity_concentration", "price_dispersion",
+  "buy_sell_ratio", "trading_concentration",
+]);
 
 interface Props {
   params: Promise<{ mint: string }>;
@@ -51,8 +57,10 @@ export default async function ScanPage({ params, searchParams }: Props) {
 
   if (!scan) notFound();
 
-  const needsAttention = scan.checks.filter((c) => c.status === "warning" || c.status === "fail" || c.status === "unavailable");
-  const passes = scan.checks.filter((c) => c.status === "pass" || c.status === "info");
+  // Market checks are shown in the dedicated Market section, not in Security checks
+  const secChecks = scan.checks.filter((c) => !MARKET_CHECK_IDS.has(c.id));
+  const needsAttention = secChecks.filter((c) => c.status === "warning" || c.status === "fail" || c.status === "unavailable");
+  const passes = secChecks.filter((c) => c.status === "pass" || c.status === "info");
 
   return (
     <main className="min-h-screen bg-surface py-6 px-3 sm:py-8 sm:px-4">
@@ -183,24 +191,33 @@ export default async function ScanPage({ params, searchParams }: Props) {
           <TokenExtensionsPanel extensions={scan.extensions} />
         )}
 
+        {/* Market section — pool table + liquidity/trading findings */}
+        <MarketSection scan={scan} />
+
         {/* Holder owner breakdown */}
         {scan.holderOwners && (
           <div className="bg-surface-raised border border-line rounded-[6px] p-6">
             <h2 className="type-heading text-ink mb-1">Holder concentration by owner</h2>
             <p className="type-small text-ink-muted mb-4">{scan.holderOwners.note}</p>
-            <div className="grid grid-cols-2 gap-4 mb-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-4">
               <div>
-                <div className="type-label text-ink-muted mb-1">Top 5 owners</div>
+                <div className="type-label text-ink-muted mb-1">Wallets (top 5)</div>
                 <div className="type-figure text-ink">{scan.holderOwners.top5Share.toFixed(1)}%</div>
               </div>
               <div>
-                <div className="type-label text-ink-muted mb-1">Top 10 owners</div>
-                <div className="type-figure text-ink">{scan.holderOwners.top10Share.toFixed(1)}%</div>
+                <div className="type-label text-ink-muted mb-1">Wallets (top 10)</div>
+                <div className="type-figure text-ink">{scan.holderOwners.walletShare.toFixed(1)}%</div>
               </div>
+              {scan.holderOwners.combinedShare > scan.holderOwners.walletShare + 0.09 && (
+                <div>
+                  <div className="type-label text-ink-muted mb-1">Incl. program-controlled</div>
+                  <div className="type-figure text-ink">{scan.holderOwners.combinedShare.toFixed(1)}%</div>
+                </div>
+              )}
             </div>
             {scan.holderOwners.largestOwner && (
               <div className="mb-4">
-                <div className="type-label text-ink-muted mb-1">Largest single owner</div>
+                <div className="type-label text-ink-muted mb-1">Largest wallet owner</div>
                 <div className="flex items-baseline gap-2">
                   <span className="type-address text-ink break-all">{scan.holderOwners.largestOwner.owner}</span>
                   <span className="type-label text-ink-muted shrink-0">
@@ -217,6 +234,23 @@ export default async function ScanPage({ params, searchParams }: Props) {
                     <span className="type-small text-ink-muted w-5 shrink-0">{i + 1}</span>
                     <div className="flex-1 min-w-0">
                       <div className="type-address text-ink-muted truncate text-xs">{o.owner}</div>
+                    </div>
+                    <span className="type-small text-ink shrink-0 w-14 text-right">{o.percentage.toFixed(1)}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {scan.holderOwners.unknownPrograms.length > 0 && (
+              <div className="space-y-1.5 mb-4">
+                <div className="type-label text-ink-muted mb-2">Program-controlled accounts</div>
+                {scan.holderOwners.unknownPrograms.map((o) => (
+                  <div key={o.owner} className="flex items-start gap-2">
+                    <span className="type-small text-ink-muted w-5 shrink-0 mt-0.5">—</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="type-address text-ink-muted truncate text-xs">{o.owner}</div>
+                      {o.label && (
+                        <div className="type-small text-ink-muted mt-0.5">{o.label}</div>
+                      )}
                     </div>
                     <span className="type-small text-ink shrink-0 w-14 text-right">{o.percentage.toFixed(1)}%</span>
                   </div>

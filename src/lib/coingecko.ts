@@ -126,17 +126,36 @@ export async function getTokenSecurityInfo(mintAddress: string): Promise<TokenSe
 
 // ── Pools ────────────────────────────────────────────────────────────────────
 
-export interface PoolData {
-  data?: Array<{
-    attributes?: {
-      reserve_in_usd?: string;
-      pool_created_at?: string;
-      volume_usd?: { h24?: string };
-      transactions?: {
-        h24?: { buys?: number; sells?: number };
-      };
+export interface PoolEntry {
+  id?: string;
+  attributes?: {
+    name?: string;
+    address?: string;
+    base_token_price_usd?: string;
+    reserve_in_usd?: string;
+    fdv_usd?: string;
+    market_cap_usd?: string;
+    pool_created_at?: string;
+    volume_usd?: { h24?: string; h1?: string; m5?: string };
+    transactions?: {
+      h24?: { buys?: number; sells?: number; buyers?: number; sellers?: number };
     };
-  }>;
+  };
+  relationships?: {
+    dex?: { data?: { id?: string } };
+    base_token?: { data?: { id?: string } };
+    quote_token?: { data?: { id?: string } };
+  };
+}
+
+export interface PoolData {
+  data?: PoolEntry[];
+}
+
+export function getPoolAddress(pool: PoolEntry): string | null {
+  if (pool.attributes?.address) return pool.attributes.address;
+  if (pool.id?.startsWith("solana_")) return pool.id.slice(7);
+  return null;
 }
 
 export async function getTokenPools(mintAddress: string): Promise<PoolData | null> {
@@ -145,10 +164,8 @@ export async function getTokenPools(mintAddress: string): Promise<PoolData | nul
   );
 }
 
-type PoolEntry = NonNullable<PoolData["data"]>[number];
-
 /**
- * Filter out fake/inflated pools and return the top 3 by 24h volume.
+ * Filter out fake/inflated pools and return the top 10 by 24h volume.
  *
  * A pool is considered fake when:
  *  - It is under 1 day old AND has > $500k reserve (suspicious new pool with no history)
@@ -173,12 +190,36 @@ export function getTopPools(pools: PoolData | null): PoolEntry[] {
     return true;
   });
 
-  // Sort by 24h volume descending
   real.sort((a, b) => {
     const va = parseFloat(a.attributes?.volume_usd?.h24 ?? "0") || 0;
     const vb = parseFloat(b.attributes?.volume_usd?.h24 ?? "0") || 0;
     return vb - va;
   });
 
-  return real.slice(0, 3);
+  return real.slice(0, 10);
+}
+
+// ── Trades ───────────────────────────────────────────────────────────────────
+
+export interface TradeEntry {
+  id?: string;
+  attributes?: {
+    block_timestamp?: string;
+    kind?: string;
+    volume_in_usd?: string;
+    from_token_amount?: string;
+    to_token_amount?: string;
+    tx_from_address?: string;
+    tx_hash?: string;
+  };
+}
+
+export interface TradeData {
+  data?: TradeEntry[];
+}
+
+export async function getPoolTrades(poolAddress: string): Promise<TradeData | null> {
+  return cgFetch<TradeData>(
+    `${ONCHAIN_BASE}/networks/solana/pools/${poolAddress}/trades`
+  );
 }

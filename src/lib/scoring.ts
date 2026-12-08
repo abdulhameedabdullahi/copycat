@@ -48,9 +48,9 @@ export function computeScore(
   checks: SecurityCheck[]
 ): RiskScoreBreakdown {
   const contract = categoryScore(checks, ["mint_authority", "freeze_authority", "token2022_risk", "metadata_mutability"]);
-  const liquidity = categoryScore(checks, ["liquidity", "pool_age"]);
+  const liquidity = categoryScore(checks, ["liquidity", "pool_age", "liquidity_concentration", "price_dispersion"]);
   const holder = categoryScore(checks, ["holder_concentration"]);
-  const trading = categoryScore(checks, ["buy_sell_ratio"]);
+  const trading = categoryScore(checks, ["buy_sell_ratio", "trading_concentration"]);
 
   const w = THRESHOLDS.weights;
 

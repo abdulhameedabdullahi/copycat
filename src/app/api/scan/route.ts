@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders, classifyAccount, getMetaplexMetadata, getHolderOwners } from "@/lib/solana";
-import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools } from "@/lib/coingecko";
+import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools, getPoolTrades, getPoolAddress } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
 import { computeScore } from "@/lib/scoring";
 import { generateExplanations } from "@/lib/ai";
 import { cache } from "@/lib/cache";
 import { THRESHOLDS } from "@/config/thresholds";
-import type { TokenScanResult, ApiScanResponse, ApiErrorResponse, TokenMetadata } from "@/types";
+import type { TokenScanResult, ApiScanResponse, ApiErrorResponse, TokenMetadata, PoolSummary } from "@/types";
 
 export const maxDuration = 30;
 
@@ -29,10 +29,31 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
   const symbol = attrs?.symbol ?? null;
   const logoUrl = attrs?.image_url ?? null;
 
-  // Start holder owners fetch in parallel while running identity checks.
+  // Compute top pools immediately so we can extract addresses for holder classification
+  const topPools = getTopPools(pools);
+  const filteredPools: typeof pools = { data: topPools };
+
+  // Pool addresses from CoinGecko for three-way holder PDA classification
+  const knownPoolAddresses = new Set<string>(
+    topPools.map((p) => getPoolAddress(p)).filter((a): a is string => a !== null)
+  );
+
+  // Fetch trades for the most liquid pool (≥$5k) for trading concentration check
+  const topPoolForTrades = topPools.find(
+    (p) => (parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0) >= 5_000
+  );
+  const topPoolAddr = topPoolForTrades ? getPoolAddress(topPoolForTrades) : null;
+  const tradeDataPromise = topPoolAddr
+    ? Promise.race([
+        getPoolTrades(topPoolAddr),
+        new Promise<null>((r) => setTimeout(() => r(null), 10_000)),
+      ])
+    : Promise.resolve(null);
+
+  // Start holder owners fetch in parallel with trades.
   // 7s hard cap so a slow or rate-limited RPC never blocks the full scan.
   const holderOwnersPromise = Promise.race([
-    getHolderOwners(largestHolders, mintInfo?.supply ?? null),
+    getHolderOwners(largestHolders, mintInfo?.supply ?? null, knownPoolAddresses),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), 7_000)),
   ]);
 
@@ -59,15 +80,12 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
     }
   }
 
-  const holderOwners = await holderOwnersPromise;
-
-  const topPools = getTopPools(pools);
-  const filteredPools: typeof pools = { data: topPools };
+  const [holderOwners, tradeData] = await Promise.all([holderOwnersPromise, tradeDataPromise]);
 
   // Build the display-ready extension list
   const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);
 
-  const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools: filteredPools, tokenMetadata, holderOwners, verdict: identity.verdict });
+  const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools: filteredPools, tokenMetadata, holderOwners, verdict: identity.verdict, tradeData });
   const score = computeScore(identity.verdict, checks);
 
   const totalLiquidityUsd = topPools.length > 0
@@ -89,6 +107,31 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
       ? txns.sells / (txns.buys + txns.sells)
       : null;
 
+  // Build pool summaries for the Market section
+  const topPoolsSummary: PoolSummary[] = topPools
+    .map((p) => {
+      const addr = getPoolAddress(p);
+      const createdAtStr = p.attributes?.pool_created_at ?? null;
+      const ageDays = createdAtStr
+        ? Math.floor((Date.now() - new Date(createdAtStr).getTime()) / 86_400_000)
+        : null;
+      const quoteId = p.relationships?.quote_token?.data?.id ?? null;
+      const quoteTokenMint = quoteId?.startsWith("solana_") ? quoteId.slice(7) : (quoteId ?? null);
+      const dex = p.relationships?.dex?.data?.id ?? "";
+      const liq = parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0;
+      return {
+        address: addr,
+        name: p.attributes?.name ?? "Unknown",
+        dex,
+        priceUsd: parseFloat(p.attributes?.base_token_price_usd ?? "0") || null,
+        liquidityUsd: liq,
+        volume24h: p.attributes?.volume_usd?.h24 ? parseFloat(p.attributes.volume_usd.h24) : null,
+        ageDays,
+        quoteTokenMint,
+      };
+    })
+    .filter((p) => p.liquidityUsd > 0);
+
   const scanResult: TokenScanResult = {
     mint,
     scannedAt: new Date().toISOString(),
@@ -102,6 +145,7 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
     extensions,
     tokenMetadata,
     holderOwners,
+    topPools: topPoolsSummary,
     score,
     aiSummary: null,
     marketData: {

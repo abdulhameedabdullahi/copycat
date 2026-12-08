@@ -1,4 +1,4 @@
-export const SCORING_VERSION = "2.2.0";
+export const SCORING_VERSION = "2.3.0";
 
 export const THRESHOLDS = {
   // Contract authorities
@@ -24,6 +24,20 @@ export const THRESHOLDS = {
     veryNew: 0,
   },
 
+  // Liquidity quality (concentration, quote asset, liq/mcap)
+  liquidityConcentration: {
+    maxPoolShareWarning: 90, // above this % of total liq in one pool → warning
+    liqMcapRatioWarning: 1,  // below this % liq/mcap → warning
+    volLiqRatioYoungPoolInfo: 10, // above this × vol/liq on pool <30 days → info
+  },
+
+  // Cross-pool price deviation
+  priceDispersion: {
+    deviationInfo: 5,                // above this % deviation from median → info
+    deviationWarning: 20,            // above this % deviation → warning
+    minLiqForComparison: 5_000,      // minimum pool liquidity ($) to include in comparison
+  },
+
   // Holder concentration (top 10 holders % of supply)
   holderConcentration: {
     low: 30,
@@ -35,6 +49,13 @@ export const THRESHOLDS = {
   buySellRatio: {
     balanced: 2,
     imbalanced: 5,
+  },
+
+  // Trading concentration (top-5 wallet share of recent volume)
+  tradingConcentration: {
+    top5Info: 40,       // above this % → info
+    top5Warning: 60,    // above this % → warning "concentrated trading activity"
+    largeTradeInfo: 10, // single trade above this % of pool liquidity → info
   },
 
   // Final score label bands
@@ -53,13 +74,16 @@ export const THRESHOLDS = {
 
   // Per-check weights for coverage calculation (must sum to 100)
   checkWeights: {
-    mint_authority: 18,
-    freeze_authority: 13,
-    liquidity: 13,
-    pool_age: 8,
-    holder_concentration: 23,
-    buy_sell_ratio: 12,
-    token2022_risk: 8,
+    mint_authority: 15,
+    freeze_authority: 10,
+    liquidity: 8,
+    pool_age: 5,
+    liquidity_concentration: 8,
+    price_dispersion: 4,
+    holder_concentration: 20,
+    buy_sell_ratio: 5,
+    trading_concentration: 8,
+    token2022_risk: 12,
     metadata_mutability: 5,
   },
 
