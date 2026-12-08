@@ -36,14 +36,6 @@ function resolveAuthority(
   return "active";
 }
 
-// Interpret CoinGecko's is_honeypot field which can be boolean or string.
-function resolveHoneypot(
-  raw: boolean | string | null | undefined
-): "pass" | "fail" | "unavailable" {
-  if (raw === false || raw === "no") return "pass";
-  if (raw === true || raw === "yes") return "fail";
-  return "unavailable"; // null, undefined, "unknown", or anything else
-}
 
 export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
   const checks: SecurityCheck[] = [];
@@ -143,16 +135,6 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     checks.push(check("holder_concentration", "Top 10 holder share", "warning", `${top10Share.toFixed(1)}%`));
   } else {
     checks.push(check("holder_concentration", "Top 10 holder share", "fail", `${top10Share.toFixed(1)}%`));
-  }
-
-  // ── Honeypot / sell restriction ────────────────────────────────────────────
-  const honeypotStatus = resolveHoneypot(inputs.securityInfo?.data?.attributes?.is_honeypot);
-  if (honeypotStatus === "unavailable") {
-    checks.push(check("honeypot", "Sell restriction / honeypot", "unavailable", null));
-  } else if (honeypotStatus === "pass") {
-    checks.push(check("honeypot", "Sell restriction / honeypot", "pass", "None detected"));
-  } else {
-    checks.push(check("honeypot", "Sell restriction / honeypot", "fail", "Detected"));
   }
 
   // ── Buy/sell imbalance ─────────────────────────────────────────────────────

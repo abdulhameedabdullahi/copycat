@@ -48,9 +48,8 @@ export default async function ScanPage({ params }: Props) {
 
   if (!scan) notFound();
 
-  const warnings = scan.checks.filter((c) => c.status === "warning" || c.status === "fail");
+  const needsAttention = scan.checks.filter((c) => c.status !== "pass");
   const passes = scan.checks.filter((c) => c.status === "pass");
-  const unavailable = scan.checks.filter((c) => c.status === "unavailable");
 
   return (
     <main className="min-h-screen bg-surface py-8 px-4">
@@ -156,11 +155,11 @@ export default async function ScanPage({ params }: Props) {
           <h2 className="type-heading text-ink mb-5">Security checks</h2>
 
           <div className="space-y-6">
-            {warnings.length > 0 && (
+            {needsAttention.length > 0 && (
               <div>
-                <div className="type-label text-ink-muted mb-2">Warnings and failures</div>
+                <div className="type-label text-ink-muted mb-2">Needs attention</div>
                 <div className="space-y-2">
-                  {warnings.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
+                  {needsAttention.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
                 </div>
               </div>
             )}
@@ -170,15 +169,6 @@ export default async function ScanPage({ params }: Props) {
                 <div className="type-label text-ink-muted mb-2">Passed</div>
                 <div className="space-y-2">
                   {passes.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
-                </div>
-              </div>
-            )}
-
-            {unavailable.length > 0 && (
-              <div>
-                <div className="type-label text-ink-muted mb-2">Unavailable</div>
-                <div className="space-y-2">
-                  {unavailable.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
                 </div>
               </div>
             )}

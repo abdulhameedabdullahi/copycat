@@ -1,14 +1,14 @@
 /**
  * Format a USD value for display.
- * - $1 and above: round to whole dollars with comma separators.
- * - Below $1: show 2–4 significant digits (no trailing zeros, no sci notation).
+ * - $10 and above: round to whole dollars with comma separators ($1,234).
+ * - $0.01–$10: exactly 2 decimal places ($0.20, $7.42, $1.50).
+ * - Below $0.01: 2 sig figs via toFixed to preserve trailing zeros ($0.000022).
  */
 export function formatUsd(value: number): string {
   if (value === 0) return "$0";
-  if (value >= 1) return `$${Math.round(value).toLocaleString()}`;
-  // Determine how many decimal places to show based on magnitude.
-  // Math.floor(log10(0.000022)) = -5, so we need 6 decimal places for 2 sig figs.
+  if (value >= 10) return `$${Math.round(value).toLocaleString()}`;
+  if (value >= 0.01) return `$${value.toFixed(2)}`;
   const exp = Math.floor(Math.log10(Math.abs(value)));
-  const decimals = Math.abs(exp) + 1; // +1 gives ~2 sig figs
-  return `$${parseFloat(value.toFixed(Math.min(decimals, 10)))}`;
+  const decimals = Math.min(Math.abs(exp) + 1, 10);
+  return `$${value.toFixed(decimals)}`;
 }

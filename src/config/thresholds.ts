@@ -53,12 +53,13 @@ export const THRESHOLDS = {
   },
 
   // Category weights (must sum to 100)
+  // holderConcentration was bumped from 15→20 when honeypot check was removed
   weights: {
     identityConfidence: 30,
     contractAuthorities: 25,
     liquidityHealth: 20,
-    holderConcentration: 15,
-    tradingSignals: 10,
+    holderConcentration: 20,
+    tradingSignals: 5,
   },
 
   // Cache TTL (milliseconds)

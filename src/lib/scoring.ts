@@ -40,7 +40,7 @@ export function computeScore(
   const contract = categoryScore(checks, ["mint_authority", "freeze_authority"]);
   const liquidity = categoryScore(checks, ["liquidity", "pool_age"]);
   const holder = categoryScore(checks, ["holder_concentration"]);
-  const trading = categoryScore(checks, ["honeypot", "buy_sell_ratio"]);
+  const trading = categoryScore(checks, ["buy_sell_ratio"]);
 
   const w = THRESHOLDS.weights;
 

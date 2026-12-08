@@ -5,7 +5,7 @@ import type { TokenScanResult, SecurityCheck } from "@/types";
 import { cache } from "./cache";
 
 const MODEL = "gemini-flash-lite-latest";
-const AI_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+const AI_CACHE_TTL = 30 * 60 * 1000;
 const TIMEOUT_MS = 10_000;
 
 const SYSTEM_INSTRUCTIONS = `You are Copycat, a Solana token safety assistant.
@@ -43,6 +43,48 @@ const FALLBACK: AiResult = {
   checkExplanations: {},
 };
 
+function isRetryable(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.message.includes("timed out")) return true;
+  const rich = err as unknown as Record<string, unknown>;
+  return rich.status === 429;
+}
+
+function logError(label: string, err: unknown): void {
+  if (err instanceof Error) {
+    console.error(`[Copycat/AI] ${label}:`, err.message);
+    const rich = err as unknown as Record<string, unknown>;
+    if (rich.status) console.error("[Copycat/AI] HTTP status:", rich.status);
+    if (rich.errorDetails) console.error("[Copycat/AI] Details:", JSON.stringify(rich.errorDetails));
+    if (rich.response) console.error("[Copycat/AI] Response body:", JSON.stringify(rich.response));
+  } else {
+    console.error(`[Copycat/AI] ${label}:`, err);
+  }
+}
+
+async function callGemini(ai: GoogleGenAI, prompt: string): Promise<AiResult> {
+  const responsePromise = ai.models.generateContent({
+    model: MODEL,
+    contents: prompt,
+    config: {
+      systemInstruction: SYSTEM_INSTRUCTIONS,
+      responseMimeType: "application/json",
+    },
+  });
+
+  const timeoutPromise = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error(`Gemini timed out after ${TIMEOUT_MS}ms`)), TIMEOUT_MS)
+  );
+
+  const response = await Promise.race([responsePromise, timeoutPromise]);
+  const text = (response.text ?? "").trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "");
+
+  return JSON.parse(text) as AiResult;
+}
+
 export async function generateExplanations(scan: TokenScanResult): Promise<AiResult> {
   const cacheKey = `ai:${scan.mint}`;
   const cached = cache.get<AiResult>(cacheKey);
@@ -53,9 +95,6 @@ export async function generateExplanations(scan: TokenScanResult): Promise<AiRes
 
     const flagged = scan.checks.filter(
       (c: SecurityCheck) => c.status === "warning" || c.status === "fail"
-    );
-    const unavailableChecks = scan.checks.filter(
-      (c: SecurityCheck) => c.status === "unavailable"
     );
 
     const issuesText = flagged.length > 0
@@ -74,44 +113,32 @@ Respond in this exact JSON shape:
 {
   "summary": "<1–2 sentences of plain-English context for a buyer. Under 80 words. Do not mention the numeric score or Low/Caution/High label. Do not write 'risk indicators' or 'not proof of fraud'. Do not say checks 'passed' if they were listed as unavailable${isLowRisk ? ". Do not say 'proceed with caution'" : ""}.>",
   "checkExplanations": {
-    "<check_id>": "<one sentence that names the check and cites the raw value, e.g. 'Mint authority is active (${scan.name ?? "this token"}'s issuer controls minting).'>"
+    "<check_id>": "<one sentence naming the check and citing the raw value>"
   }
 }
-Only include check IDs with status warning or fail in checkExplanations. If there are none, return an empty object for checkExplanations.`;
+Only include check IDs with status warning or fail in checkExplanations. If there are none, return an empty object.`;
 
-    const responsePromise = ai.models.generateContent({
-      model: MODEL,
-      contents: prompt,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTIONS,
-        responseMimeType: "application/json",
-      },
-    });
-
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`Gemini timed out after ${TIMEOUT_MS}ms`)), TIMEOUT_MS)
-    );
-
-    const response = await Promise.race([responsePromise, timeoutPromise]);
-    const text = (response.text ?? "").trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "");
-
-    const result = JSON.parse(text) as AiResult;
-
-    cache.set(cacheKey, result, AI_CACHE_TTL);
-    return result;
-  } catch (err: unknown) {
-    if (err instanceof Error) {
-      console.error("[Copycat/AI] Error:", err.message);
-      const rich = err as unknown as Record<string, unknown>;
-      if (rich.status) console.error("[Copycat/AI] HTTP status:", rich.status);
-      if (rich.errorDetails) console.error("[Copycat/AI] Details:", JSON.stringify(rich.errorDetails));
-      if (rich.response) console.error("[Copycat/AI] Response body:", JSON.stringify(rich.response));
-    } else {
-      console.error("[Copycat/AI] Unknown error:", err);
+    try {
+      const result = await callGemini(ai, prompt);
+      cache.set(cacheKey, result, AI_CACHE_TTL);
+      return result;
+    } catch (err) {
+      if (isRetryable(err)) {
+        console.warn("[Copycat/AI] Retrying after 2s:", err instanceof Error ? err.message : err);
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          const result = await callGemini(ai, prompt);
+          cache.set(cacheKey, result, AI_CACHE_TTL);
+          return result;
+        } catch (retryErr) {
+          logError("Final error after retry", retryErr);
+          return FALLBACK;
+        }
+      }
+      throw err;
     }
+  } catch (err: unknown) {
+    logError("Error", err);
     return FALLBACK;
   }
 }
