@@ -1,0 +1,114 @@
+/* Copycat — generated from tokens.json */
+:root, [data-theme="dark"] {
+  --surface: #1c1d1a; /* Page background. Dark is the default theme. */
+  --surface-raised: #262824; /* Cards, the scan input, report panels. */
+  --line: #3a3d35; /* Hairline borders and dividers. Decorative only, never the only sign of a control. */
+  --ink: #f2f4ec; /* Main text on surface and surface-raised (13:1 or more in both themes). */
+  --ink-muted: #a3a79b; /* Secondary text, captions, timestamps on surface and surface-raised (5.8:1 or more). */
+  --lime: #a6db2e; /* The brand colour. Fills: the mark, primary buttons, the score meter. On light grounds use it as a fill only, never for text. */
+  --lime-text: #a6db2e; /* Lime-coloured text and links on surface (5.1:1 or more). Also the Verified verdict text. */
+  --on-lime: #1c1d1a; /* Text and icons on a lime fill (10.3:1). */
+  --lime-soft: #2e3a16; /* Verified badge background, selected rows. Carries lime-text. */
+  --danger: #ff6b6b; /* Copycat detected and High risk: text, icon and badge text (4.6:1 or more on its soft ground). */
+  --danger-soft: #3a2222; /* Copycat and High risk badge background. Carries danger. */
+  --caution: #f2b13b; /* Caution verdict and warning checks: text and icons. */
+  --caution-soft: #3a3018; /* Caution badge background. Carries caution. */
+  --unlisted: #9aa3b2; /* Unlisted verdict and unavailable data: neutral, never alarming. */
+  --unlisted-soft: #2a2e35; /* Unlisted badge background. Carries unlisted. */
+  --focus: #a6db2e; /* Keyboard focus ring: 2px solid, 2px offset (3:1 or more in both themes). */
+}
+[data-theme="light"] {
+  --surface: #f6f7f2;
+  --surface-raised: #ffffff;
+  --line: #cfd3c6;
+  --ink: #1c1d1a;
+  --ink-muted: #5e6258;
+  --lime: #a6db2e;
+  --lime-text: #4d7400;
+  --on-lime: #1c1d1a;
+  --lime-soft: #eaf5cc;
+  --danger: #c42b2f;
+  --danger-soft: #fbe4e3;
+  --caution: #8a5a00;
+  --caution-soft: #fbf0d9;
+  --unlisted: #4f5867;
+  --unlisted-soft: #e8ebf0;
+  --focus: #4d7400;
+}
+:root {
+  --space-1: 4px; /* Icon to label. */
+  --space-2: 8px; /* Inside badges; between a check name and its value. */
+  --space-4: 16px; /* Card padding on mobile; gaps between checks. */
+  --space-6: 24px; /* Card padding on desktop; the cover's chevron pitch. */
+  --space-8: 32px; /* Between report sections. */
+  --space-12: 48px; /* Page margins and hero spacing. */
+  --radius-sm: 2px; /* Badges and inputs. Corners stay sharp, like the mark. */
+  --radius-md: 6px; /* Buttons and cards. */
+  --radius-lg: 10px; /* The app icon and large panels only. */
+  --font-sans: Geist, "Inter", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --text-display: 600 48px/52px var(--font-sans); /* Landing page headline only. One per page. */
+  --text-title: 600 32px/38px var(--font-sans); /* The verdict line on a scan report. */
+  --text-heading: 600 22px/28px var(--font-sans); /* Section headings inside a report. */
+  --text-body: 400 15px/22px var(--font-sans); /* Explanations and all running text. */
+  --text-small: 400 13px/18px var(--font-sans); /* Captions, sources, footnotes. */
+  --text-label: 600 12px/16px var(--font-sans); /* Check names and badge text, uppercase. */
+  --text-address: 500 13px/20px var(--font-mono); /* Mint and wallet addresses. Always mono, so two addresses can be compared character by character. */
+  --text-figure: 500 15px/22px var(--font-mono); /* Raw values next to a check: liquidity, holder share, pool age. */
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 48px;
+  line-height: 52px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.title {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.heading {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.small {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.address {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.figure {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+  letter-spacing: 0;
+}

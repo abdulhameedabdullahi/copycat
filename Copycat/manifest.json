@@ -1,0 +1,103 @@
+{
+  "manifestVersion": 3,
+  "name": "Copycat",
+  "namespace": "Copycat",
+  "files": [
+    "assets/Logos/README.md",
+    "tokens.css"
+  ],
+  "libraries": [],
+  "components": [],
+  "assetGroups": [
+    {
+      "name": "Logos",
+      "tile": "l",
+      "order": [
+        "copycat-mark-lime.svg",
+        "copycat-mark-ink.svg",
+        "copycat-mark-white.svg",
+        "copycat-lockup-on-dark.svg",
+        "copycat-lockup-on-light.svg",
+        "copycat-app-icon.svg",
+        "copycat-logo-original.png"
+      ],
+      "files": [
+        {
+          "path": "assets/Logos/copycat-mark-lime.svg",
+          "id": "66e0a0075a33ae93c2ac0a54a46925ed"
+        },
+        {
+          "path": "assets/Logos/copycat-mark-ink.svg",
+          "id": "bd9e19db438ddcda1a80feb6130f80e0"
+        },
+        {
+          "path": "assets/Logos/copycat-mark-white.svg",
+          "id": "9e14b271f2634afe2c5281c779248950"
+        },
+        {
+          "path": "assets/Logos/copycat-lockup-on-dark.svg",
+          "id": "550fe263bf902498cd1634859abde481"
+        },
+        {
+          "path": "assets/Logos/copycat-lockup-on-light.svg",
+          "id": "2e2be7435402aa4958f67707dbf1f36d"
+        },
+        {
+          "path": "assets/Logos/copycat-app-icon.svg",
+          "id": "95006c1704444df111982acaa1b9b0fa"
+        },
+        {
+          "path": "assets/Logos/copycat-logo-original.png",
+          "id": "a72ac66d221074c7f5a6568016a21fa0"
+        }
+      ]
+    }
+  ],
+  "storage": {
+    "files": {
+      "assets/Logos/copycat-app-icon.svg": {
+        "store": "blob",
+        "id": "95006c1704444df111982acaa1b9b0fa",
+        "bytes": 453,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/copycat-lockup-on-dark.svg": {
+        "store": "blob",
+        "id": "550fe263bf902498cd1634859abde481",
+        "bytes": 543,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/copycat-lockup-on-light.svg": {
+        "store": "blob",
+        "id": "2e2be7435402aa4958f67707dbf1f36d",
+        "bytes": 543,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/copycat-logo-original.png": {
+        "store": "blob",
+        "id": "a72ac66d221074c7f5a6568016a21fa0",
+        "bytes": 129663,
+        "type": "image/png"
+      },
+      "assets/Logos/copycat-mark-ink.svg": {
+        "store": "blob",
+        "id": "bd9e19db438ddcda1a80feb6130f80e0",
+        "bytes": 318,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/copycat-mark-lime.svg": {
+        "store": "blob",
+        "id": "66e0a0075a33ae93c2ac0a54a46925ed",
+        "bytes": 318,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/copycat-mark-white.svg": {
+        "store": "blob",
+        "id": "9e14b271f2634afe2c5281c779248950",
+        "bytes": 318,
+        "type": "image/svg+xml"
+      }
+    },
+    "blobBytesUsed": 132156
+  }
+}

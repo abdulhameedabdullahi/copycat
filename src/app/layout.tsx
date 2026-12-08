@@ -13,11 +13,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Copycat — Real token or fake?",
+  title: "Copycat — Real token or copycat?",
   description:
     "Paste any Solana mint address. Copycat checks it against CoinGecko listings, runs onchain security checks, and explains every risk in plain English.",
   openGraph: {
-    title: "Copycat — Real token or fake?",
+    title: "Copycat — Real token or copycat?",
     description: "Catch fake Solana tokens before you buy.",
     type: "website",
   },
@@ -33,7 +33,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-gray-50">{children}</body>
+      <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
 }

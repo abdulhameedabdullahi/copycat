@@ -9,7 +9,6 @@ export function SearchBox() {
   const router = useRouter();
 
   function validate(addr: string): boolean {
-    // Solana base58 addresses are 32–44 chars
     return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr.trim());
   }
 
@@ -25,25 +24,27 @@ export function SearchBox() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="w-full max-w-2xl">
+    <form onSubmit={handleSubmit} className="w-full">
       <div className="flex gap-2">
         <input
           type="text"
           value={value}
           onChange={(e) => { setValue(e.target.value); setError(""); }}
           placeholder="Paste a Solana mint address…"
-          className="flex-1 px-4 py-3 rounded-xl border border-gray-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          className="flex-1 type-address text-ink bg-surface-raised border border-line rounded-[2px] px-4 py-3 placeholder:text-ink-muted focus:outline-none focus:border-lime transition-colors"
           spellCheck={false}
           autoComplete="off"
         />
         <button
           type="submit"
-          className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors text-sm"
+          className="type-body font-semibold text-on-lime bg-lime rounded-[6px] px-6 py-3 hover:opacity-90 transition-opacity whitespace-nowrap"
         >
           Scan
         </button>
       </div>
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && (
+        <p className="type-small text-danger mt-2">{error}</p>
+      )}
     </form>
   );
 }

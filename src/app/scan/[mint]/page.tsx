@@ -14,7 +14,7 @@ async function fetchScan(mint: string): Promise<TokenScanResult | null> {
   try {
     const base = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
     const res = await fetch(`${base}/api/scan?mint=${mint}`, {
-      next: { revalidate: 300 }, // ISR: revalidate every 5 min
+      next: { revalidate: 300 },
     });
     const json = (await res.json()) as ApiScanResponse | ApiErrorResponse;
     if (!json.success) return null;
@@ -32,97 +32,108 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-const VERDICT_HEADINGS: Record<string, string> = {
-  verified: "This token is verified",
-  possible_impersonator: "Possible impersonator detected",
-  unlisted: "This token is unlisted",
-  conflicting: "Conflicting metadata detected",
-};
+function truncateMint(mint: string) {
+  if (mint.length <= 12) return mint;
+  return `${mint.slice(0, 6)}…${mint.slice(-4)}`;
+}
 
 export default async function ScanPage({ params }: Props) {
   const { mint } = await params;
   const scan = await fetchScan(mint);
 
-  if (!scan) {
-    notFound();
-  }
+  if (!scan) notFound();
 
   const warnings = scan.checks.filter((c) => c.status === "warning" || c.status === "fail");
   const passes = scan.checks.filter((c) => c.status === "pass");
   const unavailable = scan.checks.filter((c) => c.status === "unavailable");
 
   return (
-    <main className="min-h-screen bg-gray-50 py-8 px-4">
-      <div className="max-w-2xl mx-auto space-y-5">
+    <main className="min-h-screen bg-surface py-8 px-4">
+      <div className="max-w-2xl mx-auto space-y-4">
 
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <a href="/" className="text-sm text-blue-600 hover:underline flex items-center gap-1">
-            ← New scan
+        {/* Nav row */}
+        <div className="flex items-center justify-between py-1">
+          <a href="/" className="inline-flex items-center gap-1.5 type-small text-ink-muted hover:text-ink transition-colors">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            New scan
           </a>
-          <button
-            onClick={() => {}}
-            className="text-sm text-gray-500 hover:text-gray-700"
-            title="Copy link"
-          >
-            Share ↗
-          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/copycat-lockup-on-dark.svg" alt="Copycat" height="24" style={{ height: 24, width: "auto" }} />
         </div>
 
-        {/* Token identity card */}
-        <div className="bg-white rounded-xl border border-gray-200 p-6">
+        {/* Identity card */}
+        <div className="bg-surface-raised border border-line rounded-[6px] p-6">
           <div className="flex items-start gap-4">
             {scan.logoUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={scan.logoUrl}
                 alt={scan.name ?? "token"}
-                className="w-12 h-12 rounded-full object-cover"
+                className="w-12 h-12 rounded-full object-cover shrink-0 border border-line"
               />
             )}
             <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <h1 className="text-xl font-bold text-gray-900">
-                  {scan.name ?? "Unknown Token"}
-                </h1>
-                {scan.symbol && (
-                  <span className="text-sm font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
-                    {scan.symbol}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs font-mono text-gray-400 break-all">{scan.mint}</p>
-              <div className="mt-3">
+              {/* Verdict line */}
+              <div className="mb-3">
                 <VerdictBadge verdict={scan.verdict} />
               </div>
+
+              {/* Token name */}
+              <div className="flex flex-wrap items-baseline gap-2 mb-1">
+                <h1 className="type-title text-ink">
+                  {scan.name ?? "Unknown token"}
+                </h1>
+                {scan.symbol && (
+                  <span className="type-label text-ink-muted">{scan.symbol}</span>
+                )}
+              </div>
+
+              {/* Mint address */}
+              <p
+                className="type-address text-ink-muted break-all"
+                title={scan.mint}
+              >
+                {scan.mint}
+              </p>
             </div>
           </div>
 
-          <div className="mt-4 p-3 bg-gray-50 rounded-lg text-sm text-gray-600 leading-relaxed">
+          {/* Verdict detail */}
+          <p className="type-body text-ink-muted mt-4 leading-relaxed">
             {scan.verdictDetails}
-          </div>
+          </p>
 
-          {/* Listed coin reference */}
+          {/* Official token reference */}
           {scan.listedCoin && scan.verdict !== "verified" && (
-            <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
-              <span className="font-semibold">Official token: </span>
-              {scan.listedCoin.name} ({scan.listedCoin.symbol}) — id:{" "}
-              <span className="font-mono">{scan.listedCoin.id}</span>
+            <div className="mt-4 p-3 bg-caution-soft rounded-[2px] flex items-start gap-2">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" className="text-caution shrink-0 mt-0.5" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
+              <p className="type-small text-caution">
+                <span className="font-semibold">Official token:</span>{" "}
+                {scan.listedCoin.name} ({scan.listedCoin.symbol}) — id:{" "}
+                <span className="type-address">{scan.listedCoin.id}</span>
+              </p>
             </div>
           )}
 
-          {/* Market data strip */}
-          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {/* Market data */}
+          <div className="mt-5 pt-5 border-t border-line grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
               { label: "Price", value: scan.marketData.priceUsd ? `$${scan.marketData.priceUsd.toFixed(6)}` : null },
               { label: "Liquidity", value: scan.marketData.liquidityUsd ? `$${scan.marketData.liquidityUsd.toLocaleString()}` : null },
-              { label: "24h Volume", value: scan.marketData.volume24h ? `$${scan.marketData.volume24h.toLocaleString()}` : null },
+              { label: "24h volume", value: scan.marketData.volume24h ? `$${scan.marketData.volume24h.toLocaleString()}` : null },
               { label: "Pool age", value: scan.marketData.poolAge },
             ].map((item) => (
-              <div key={item.label} className="text-center">
-                <div className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">{item.label}</div>
-                <div className="text-sm font-semibold text-gray-700">
-                  {item.value ?? <span className="text-gray-300">—</span>}
+              <div key={item.label}>
+                <div className="type-label text-ink-muted mb-1">{item.label}</div>
+                <div className="type-figure text-ink">
+                  {item.value ?? <span className="text-ink-muted">—</span>}
                 </div>
               </div>
             ))}
@@ -136,39 +147,41 @@ export default async function ScanPage({ params }: Props) {
         <RiskScoreGauge score={scan.score} />
 
         {/* Security checks */}
-        <div className="bg-white rounded-xl border border-gray-200 p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Security Checks</h2>
+        <div className="bg-surface-raised border border-line rounded-[6px] p-6">
+          <h2 className="type-heading text-ink mb-5">Security checks</h2>
 
-          {warnings.length > 0 && (
-            <div className="mb-4 space-y-2">
-              <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">
-                Warnings & Failures
+          <div className="space-y-6">
+            {warnings.length > 0 && (
+              <div>
+                <div className="type-label text-ink-muted mb-2">Warnings and failures</div>
+                <div className="space-y-2">
+                  {warnings.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
+                </div>
               </div>
-              {warnings.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
-            </div>
-          )}
+            )}
 
-          {passes.length > 0 && (
-            <div className="mb-4 space-y-2">
-              <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">
-                Passed
+            {passes.length > 0 && (
+              <div>
+                <div className="type-label text-ink-muted mb-2">Passed</div>
+                <div className="space-y-2">
+                  {passes.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
+                </div>
               </div>
-              {passes.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
-            </div>
-          )}
+            )}
 
-          {unavailable.length > 0 && (
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">
-                Unavailable
+            {unavailable.length > 0 && (
+              <div>
+                <div className="type-label text-ink-muted mb-2">Unavailable</div>
+                <div className="space-y-2">
+                  {unavailable.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
+                </div>
               </div>
-              {unavailable.map((c) => <SecurityCheckRow key={c.id} check={c} />)}
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Footer */}
-        <p className="text-center text-xs text-gray-400 pb-4">
+        <p className="type-small text-ink-muted text-center pb-4">
           Scanned {new Date(scan.scannedAt).toLocaleString()} · Copycat reports risk indicators, not proof of fraud.
         </p>
       </div>

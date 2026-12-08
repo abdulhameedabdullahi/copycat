@@ -3,31 +3,22 @@
 import type { RiskScoreBreakdown } from "@/types";
 import { THRESHOLDS } from "@/config/thresholds";
 
-const LABEL_COLORS = {
-  Low: "text-green-600",
-  Caution: "text-yellow-600",
-  High: "text-red-600",
+const LABEL_CONFIG = {
+  Low: { textClass: "text-lime-text", barClass: "bg-lime" },
+  Caution: { textClass: "text-caution", barClass: "bg-caution" },
+  High: { textClass: "text-danger", barClass: "bg-danger" },
 };
 
-const BAR_COLORS = {
-  Low: "bg-green-500",
-  Caution: "bg-yellow-500",
-  High: "bg-red-500",
-};
-
-const CATEGORY_LABELS: Record<keyof typeof THRESHOLDS.weights, string> = {
-  identityConfidence: "Identity",
-  contractAuthorities: "Contract",
-  liquidityHealth: "Liquidity",
-  holderConcentration: "Holders",
-  tradingSignals: "Trading",
-};
+function categoryBarClass(value: number) {
+  if (value >= 60) return "bg-danger";
+  if (value >= 30) return "bg-caution";
+  return "bg-lime";
+}
 
 export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
-  const barColor = BAR_COLORS[score.label];
-  const labelColor = LABEL_COLORS[score.label];
+  const cfg = LABEL_CONFIG[score.label];
 
-  const breakdown: Array<{ key: string; label: string; value: number; weight: number }> = [
+  const breakdown = [
     { key: "identityConfidence", label: "Identity", value: score.identityConfidence, weight: THRESHOLDS.weights.identityConfidence },
     { key: "contractAuthorities", label: "Contract", value: score.contractAuthorities, weight: THRESHOLDS.weights.contractAuthorities },
     { key: "liquidityHealth", label: "Liquidity", value: score.liquidityHealth, weight: THRESHOLDS.weights.liquidityHealth },
@@ -36,20 +27,22 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
   ];
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-6">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-gray-900">Risk Score</h2>
+    <div className="bg-surface-raised border border-line rounded-[6px] p-6">
+      <div className="flex items-start justify-between mb-5">
+        <h2 className="type-heading text-ink">Risk score</h2>
         <div className="text-right">
-          <span className={`text-4xl font-bold ${labelColor}`}>{score.total}</span>
-          <span className="text-gray-400 text-lg">/100</span>
-          <div className={`text-sm font-semibold ${labelColor}`}>{score.label} Risk</div>
+          <div className={`type-title ${cfg.textClass}`}>
+            {score.total}
+            <span className="type-body text-ink-muted">/100</span>
+          </div>
+          <div className={`type-label ${cfg.textClass}`}>{score.label} risk</div>
         </div>
       </div>
 
       {/* Main bar */}
-      <div className="h-3 bg-gray-100 rounded-full overflow-hidden mb-6">
+      <div className="h-2 bg-line rounded-full overflow-hidden mb-6">
         <div
-          className={`h-full rounded-full transition-all ${barColor}`}
+          className={`h-full rounded-full transition-all ${cfg.barClass}`}
           style={{ width: `${score.total}%` }}
         />
       </div>
@@ -57,18 +50,16 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
       {/* Category breakdown */}
       <div className="space-y-2">
         {breakdown.map((cat) => (
-          <div key={cat.key} className="flex items-center gap-3 text-sm">
-            <span className="w-20 text-gray-500 shrink-0">{cat.label}</span>
-            <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+          <div key={cat.key} className="flex items-center gap-3">
+            <span className="type-small text-ink-muted w-20 shrink-0">{cat.label}</span>
+            <div className="flex-1 h-1 bg-line rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full ${
-                  cat.value >= 60 ? "bg-red-400" : cat.value >= 30 ? "bg-yellow-400" : "bg-green-400"
-                }`}
+                className={`h-full rounded-full ${categoryBarClass(cat.value)}`}
                 style={{ width: `${cat.value}%` }}
               />
             </div>
-            <span className="w-8 text-right text-gray-500">{cat.value}</span>
-            <span className="w-10 text-right text-gray-400 text-xs">{cat.weight}%w</span>
+            <span className="type-figure text-ink-muted w-8 text-right">{cat.value}</span>
+            <span className="type-small text-ink-muted w-10 text-right">{cat.weight}%w</span>
           </div>
         ))}
       </div>

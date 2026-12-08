@@ -1,26 +1,122 @@
 @import "tailwindcss";
 
+/* ── Copycat brand tokens ───────────────────────────────────────────────── */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --surface: #1c1d1a;
+  --surface-raised: #262824;
+  --line: #3a3d35;
+  --ink: #f2f4ec;
+  --ink-muted: #a3a79b;
+  --lime: #a6db2e;
+  --lime-text: #a6db2e;
+  --on-lime: #1c1d1a;
+  --lime-soft: #2e3a16;
+  --danger: #ff6b6b;
+  --danger-soft: #3a2222;
+  --caution: #f2b13b;
+  --caution-soft: #3a3018;
+  --unlisted: #9aa3b2;
+  --unlisted-soft: #2a2e35;
+  --focus: #a6db2e;
 }
 
+[data-theme="light"] {
+  --surface: #f6f7f2;
+  --surface-raised: #ffffff;
+  --line: #cfd3c6;
+  --ink: #1c1d1a;
+  --ink-muted: #5e6258;
+  --lime: #a6db2e;
+  --lime-text: #4d7400;
+  --on-lime: #1c1d1a;
+  --lime-soft: #eaf5cc;
+  --danger: #c42b2f;
+  --danger-soft: #fbe4e3;
+  --caution: #8a5a00;
+  --caution-soft: #fbf0d9;
+  --unlisted: #4f5867;
+  --unlisted-soft: #e8ebf0;
+  --focus: #4d7400;
+}
+
+/* Map brand tokens into Tailwind's utility system */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-lime: var(--lime);
+  --color-lime-text: var(--lime-text);
+  --color-on-lime: var(--on-lime);
+  --color-lime-soft: var(--lime-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-caution: var(--caution);
+  --color-caution-soft: var(--caution-soft);
+  --color-unlisted: var(--unlisted);
+  --color-unlisted-soft: var(--unlisted-soft);
+  --color-focus: var(--focus);
+  --font-sans: var(--font-geist-sans), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+/* ── Base ───────────────────────────────────────────────────────────────── */
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), "Inter", system-ui, sans-serif;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ── Typography scale ───────────────────────────────────────────────────── */
+.type-display {
+  font-size: 48px;
+  line-height: 52px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.type-title {
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.type-heading {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.type-body {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+}
+.type-small {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.type-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.type-address {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.type-figure {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
 }
