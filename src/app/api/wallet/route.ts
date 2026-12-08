@@ -2,8 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { isValidSolanaAddress, getWalletTokens } from "@/lib/solana";
 import type { ApiErrorResponse } from "@/types";
 
-export const runtime = "nodejs";
-
 // Wallet scan: returns token list sorted by risk (heavy scans happen client-side
 // by calling /api/scan per token to keep this route fast and cacheable).
 export async function GET(
