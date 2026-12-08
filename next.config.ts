@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -11,6 +10,25 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  // Allow external token logo images from CoinGecko CDN
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "assets.coingecko.com" },
+      { protocol: "https", hostname: "coin-images.coingecko.com" },
+    ],
+  },
+  // Required for @solana/web3.js browser-side polyfills to not break server builds
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        net: false,
+        tls: false,
+      };
+    }
+    return config;
   },
 };
 
