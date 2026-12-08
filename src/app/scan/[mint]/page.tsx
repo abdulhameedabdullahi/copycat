@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 
+export const instant = false;
+
 import type { Metadata } from "next";
 import { VerdictBadge } from "@/components/VerdictBadge";
 import { RiskScoreGauge } from "@/components/RiskScoreGauge";
