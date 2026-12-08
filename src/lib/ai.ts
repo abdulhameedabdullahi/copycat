@@ -9,13 +9,16 @@ const AI_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 const TIMEOUT_MS = 15_000;
 
 const SYSTEM_INSTRUCTIONS = `You are Copycat, a Solana token safety assistant.
-Your only job is to explain security findings in plain English that a non-technical crypto buyer can understand.
+Write in plain English for a non-technical buyer.
 Rules:
-- Only use the scan data provided. Never invent facts.
-- Always describe findings as "risk indicators, not proof of fraud".
-- Keep the overall summary under 120 words.
-- Keep each per-check explanation under 40 words.
-- Be direct and calm — not alarmist.`;
+- Use only the data provided. Never invent facts.
+- For each flagged check, write one sentence that cites the raw value and says what it means practically for a buyer.
+  Good example: "The top 10 wallets hold 41% of the supply, so a few large holders could move the price significantly."
+  Bad example: "There is high holder concentration — proceed with caution."
+- Do not state the numeric score or the risk label (Low/Caution/High) — the UI shows them.
+- Do not write "risk indicators, not proof of fraud" — the UI already shows that.
+- Do not write "proceed with caution" when the token looks safe.
+- Keep the total summary under 80 words.`;
 
 function getClient(): GoogleGenAI {
   const key = process.env.GEMINI_API_KEY;
@@ -38,7 +41,6 @@ const FALLBACK: AiResult = {
 };
 
 export async function generateExplanations(scan: TokenScanResult): Promise<AiResult> {
-  // Return cached explanation if available (avoids burning quota on repeat scans)
   const cacheKey = `ai:${scan.mint}`;
   const cached = cache.get<AiResult>(cacheKey);
   if (cached) return cached;
@@ -46,32 +48,40 @@ export async function generateExplanations(scan: TokenScanResult): Promise<AiRes
   try {
     const ai = getClient();
 
-    const scanSummary = {
-      verdict: scan.verdict,
-      verdictDetails: scan.verdictDetails,
-      riskScore: scan.score.total,
-      riskLabel: scan.score.label,
-      checks: scan.checks.map((c: SecurityCheck) => ({
-        id: c.id,
-        label: c.label,
-        status: c.status,
-        rawValue: c.rawValue,
-      })),
-      marketData: scan.marketData,
-    };
+    const flagged = scan.checks.filter(
+      (c: SecurityCheck) => c.status === "warning" || c.status === "fail"
+    );
+    const unavailableChecks = scan.checks.filter(
+      (c: SecurityCheck) => c.status === "unavailable"
+    );
 
-    const prompt = `Here is the security scan for Solana token "${scan.name ?? scan.mint}" (mint: ${scan.mint}).
+    const issuesText = flagged.length > 0
+      ? flagged.map((c) => `• [${c.id}] ${c.label} (${c.status}): ${c.rawValue ?? "no data"}`).join("\n")
+      : "(none)";
 
-${JSON.stringify(scanSummary, null, 2)}
+    const unavailableText = unavailableChecks.length > 0
+      ? unavailableChecks.map((c) => `• [${c.id}] ${c.label}`).join("\n")
+      : "(none)";
+
+    const isLowRisk = scan.score.label === "Low" || scan.score.label === "Not enough data";
+
+    const prompt = `Scan for Solana token "${scan.name ?? scan.mint}".
+Verdict: ${scan.verdict} — ${scan.verdictDetails}
+
+Flagged security checks (warning or fail):
+${issuesText}
+
+Checks with no data available (could not be verified):
+${unavailableText}
 
 Respond in this exact JSON shape:
 {
-  "summary": "<overall plain-English summary, max 120 words, state the risk level>",
+  "summary": "<1–2 sentences of plain-English context for a buyer. Under 80 words. Do not mention the numeric score or Low/Caution/High label. Do not write 'risk indicators' or 'not proof of fraud'. Do not say checks 'passed' if they were listed as unavailable${isLowRisk ? ". Do not say 'proceed with caution'" : ""}.>",
   "checkExplanations": {
-    "<check_id>": "<plain-English explanation, max 40 words>"
+    "<check_id>": "<one sentence citing the raw value>"
   }
 }
-Only include check IDs with status "warning" or "fail". Never invent findings not present in the data above.`;
+Only include check IDs with status warning or fail in checkExplanations. If there are none, return an empty object for checkExplanations.`;
 
     const responsePromise = ai.models.generateContent({
       model: MODEL,
@@ -97,7 +107,6 @@ Only include check IDs with status "warning" or "fail". Never invent findings no
     cache.set(cacheKey, result, AI_CACHE_TTL);
     return result;
   } catch (err: unknown) {
-    // Log the full error so it appears in the Next.js server console
     if (err instanceof Error) {
       console.error("[Copycat/AI] Error:", err.message);
       const rich = err as unknown as Record<string, unknown>;

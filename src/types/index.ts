@@ -6,7 +6,7 @@ export type IdentityVerdict =
   | "unlisted"
   | "conflicting";
 
-export type RiskLabel = "Low" | "Caution" | "High";
+export type RiskLabel = "Low" | "Caution" | "High" | "Not enough data";
 
 export interface SecurityCheck {
   id: string;
@@ -24,6 +24,7 @@ export interface RiskScoreBreakdown {
   tradingSignals: number;
   total: number;
   label: RiskLabel;
+  missingChecks: string[]; // populated when label === "Not enough data"
 }
 
 export interface TokenScanResult {

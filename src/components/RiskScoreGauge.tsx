@@ -7,6 +7,7 @@ const LABEL_CONFIG = {
   Low: { textClass: "text-lime-text", barClass: "bg-lime" },
   Caution: { textClass: "text-caution", barClass: "bg-caution" },
   High: { textClass: "text-danger", barClass: "bg-danger" },
+  "Not enough data": { textClass: "text-unlisted", barClass: "bg-unlisted" },
 };
 
 function categoryBarClass(value: number) {
@@ -17,6 +18,7 @@ function categoryBarClass(value: number) {
 
 export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
   const cfg = LABEL_CONFIG[score.label];
+  const isInsufficient = score.label === "Not enough data";
 
   const breakdown = [
     { key: "identityConfidence", label: "Identity", value: score.identityConfidence, weight: THRESHOLDS.weights.identityConfidence },
@@ -31,21 +33,34 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
       <div className="flex items-start justify-between mb-5">
         <h2 className="type-heading text-ink">Risk score</h2>
         <div className="text-right">
-          <div className={`type-title ${cfg.textClass}`}>
-            {score.total}
-            <span className="type-body text-ink-muted">/100</span>
-          </div>
-          <div className={`type-label ${cfg.textClass}`}>{score.label} risk</div>
+          {isInsufficient ? (
+            <div className={`type-label ${cfg.textClass}`}>Not enough data</div>
+          ) : (
+            <>
+              <div className={`type-title ${cfg.textClass}`}>
+                {score.total}
+                <span className="type-body text-ink-muted">/100</span>
+              </div>
+              <div className={`type-label ${cfg.textClass}`}>{score.label} risk</div>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Main bar */}
-      <div className="h-2 bg-line rounded-full overflow-hidden mb-6">
+      {/* Main bar — greyed out when data is insufficient */}
+      <div className="h-2 bg-line rounded-full overflow-hidden mb-4">
         <div
-          className={`h-full rounded-full transition-all ${cfg.barClass}`}
-          style={{ width: `${score.total}%` }}
+          className={`h-full rounded-full transition-all ${isInsufficient ? "bg-unlisted opacity-40" : cfg.barClass}`}
+          style={{ width: isInsufficient ? "100%" : `${score.total}%` }}
         />
       </div>
+
+      {/* Missing checks note */}
+      {isInsufficient && score.missingChecks.length > 0 && (
+        <p className="type-small text-ink-muted mb-4">
+          No data for: {score.missingChecks.join(", ")}
+        </p>
+      )}
 
       {/* Category breakdown */}
       <div className="space-y-2">
