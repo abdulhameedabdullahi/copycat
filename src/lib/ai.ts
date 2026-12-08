@@ -85,10 +85,12 @@ async function callGemini(ai: GoogleGenAI, prompt: string): Promise<AiResult> {
   return JSON.parse(text) as AiResult;
 }
 
-export async function generateExplanations(scan: TokenScanResult): Promise<AiResult> {
+export async function generateExplanations(scan: TokenScanResult, skipCache = false): Promise<AiResult> {
   const cacheKey = `ai:${scan.mint}`;
-  const cached = cache.get<AiResult>(cacheKey);
-  if (cached) return cached;
+  if (!skipCache) {
+    const cached = cache.get<AiResult>(cacheKey);
+    if (cached) return cached;
+  }
 
   try {
     const ai = getClient();
@@ -120,7 +122,7 @@ Only include check IDs with status warning or fail in checkExplanations. If ther
 
     try {
       const result = await callGemini(ai, prompt);
-      cache.set(cacheKey, result, AI_CACHE_TTL);
+      if (result.summary?.trim()) cache.set(cacheKey, result, AI_CACHE_TTL);
       return result;
     } catch (err) {
       if (isRetryable(err)) {
@@ -128,7 +130,7 @@ Only include check IDs with status warning or fail in checkExplanations. If ther
         await new Promise((r) => setTimeout(r, 2000));
         try {
           const result = await callGemini(ai, prompt);
-          cache.set(cacheKey, result, AI_CACHE_TTL);
+          if (result.summary?.trim()) cache.set(cacheKey, result, AI_CACHE_TTL);
           return result;
         } catch (retryErr) {
           logError("Final error after retry", retryErr);

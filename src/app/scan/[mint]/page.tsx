@@ -13,14 +13,14 @@ import { formatUsd } from "@/lib/format";
 
 interface Props {
   params: Promise<{ mint: string }>;
+  searchParams: Promise<{ refresh?: string }>;
 }
 
-async function fetchScan(mint: string): Promise<TokenScanResult | null> {
+async function fetchScan(mint: string, noCache: boolean): Promise<TokenScanResult | null> {
   try {
     const base = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
-    const res = await fetch(`${base}/api/scan?mint=${mint}`, {
-      next: { revalidate: 300 },
-    });
+    const url = `${base}/api/scan?mint=${mint}${noCache ? "&refresh=1" : ""}`;
+    const res = await fetch(url, noCache ? { cache: "no-store" } : { next: { revalidate: 300 } });
     const json = (await res.json()) as ApiScanResponse | ApiErrorResponse;
     if (!json.success) return null;
     return json.data;
@@ -42,9 +42,11 @@ function truncateMint(mint: string) {
   return `${mint.slice(0, 6)}…${mint.slice(-4)}`;
 }
 
-export default async function ScanPage({ params }: Props) {
+export default async function ScanPage({ params, searchParams }: Props) {
   const { mint } = await params;
-  const scan = await fetchScan(mint);
+  const { refresh } = await searchParams;
+  const noCache = refresh === "1";
+  const scan = await fetchScan(mint, noCache);
 
   if (!scan) notFound();
 

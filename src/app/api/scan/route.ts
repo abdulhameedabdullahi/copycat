@@ -22,10 +22,12 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
     return NextResponse.json({ success: false, error: "Invalid Solana mint address" }, { status: 400 });
   }
 
+  const noCache = req.nextUrl.searchParams.get("refresh") === "1";
   const cacheKey = `scan:${mint}`;
-  const cached = cache.get<TokenScanResult>(cacheKey);
-  if (cached) {
-    return NextResponse.json({ success: true, data: cached });
+
+  if (!noCache) {
+    const cached = cache.get<TokenScanResult>(cacheKey);
+    if (cached) return NextResponse.json({ success: true, data: cached });
   }
 
   const [mintInfo, largestHolders, onchainToken, securityInfo, pools] = await Promise.all([
@@ -92,7 +94,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
     },
   };
 
-  const { summary, checkExplanations } = await generateExplanations(scanResult);
+  const { summary, checkExplanations } = await generateExplanations(scanResult, noCache);
   scanResult.aiSummary = summary;
   scanResult.checks = scanResult.checks.map((c) => ({
     ...c,
