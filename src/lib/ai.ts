@@ -1,40 +1,50 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import type { TokenScanResult, SecurityCheck } from "@/types";
+"use server";
 
-function getClient() {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) {
-    console.error("[Copycat] GEMINI_API_KEY is not set — AI summaries disabled.");
-    throw new Error("GEMINI_API_KEY is not set");
-  }
-  return new GoogleGenerativeAI(key);
-}
+import { GoogleGenAI } from "@google/genai";
+import type { TokenScanResult, SecurityCheck } from "@/types";
+import { cache } from "./cache";
+
+const MODEL = "gemini-3.5-flash-lite";
+const AI_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+const TIMEOUT_MS = 15_000;
 
 const SYSTEM_INSTRUCTIONS = `You are Copycat, a Solana token safety assistant.
 Your only job is to explain security findings in plain English that a non-technical crypto buyer can understand.
 Rules:
 - Only use the scan data provided. Never invent facts.
-- Always note findings are "risk indicators, not proof of fraud".
+- Always describe findings as "risk indicators, not proof of fraud".
 - Keep the overall summary under 120 words.
 - Keep each per-check explanation under 40 words.
 - Be direct and calm — not alarmist.`;
 
-export async function generateExplanations(scan: TokenScanResult): Promise<{
+function getClient(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    console.error("[Copycat/AI] GEMINI_API_KEY is not set.");
+    throw new Error("GEMINI_API_KEY is not set");
+  }
+  return new GoogleGenAI({ apiKey: key });
+}
+
+export interface AiResult {
   summary: string;
   checkExplanations: Record<string, string>;
-}> {
-  const failback = {
-    summary:
-      "AI explanation is unavailable right now. Please review the security checks and their raw values directly.",
-    checkExplanations: {},
-  };
+}
+
+const FALLBACK: AiResult = {
+  summary:
+    "AI explanation is unavailable right now. Please review the security checks and their raw values directly.",
+  checkExplanations: {},
+};
+
+export async function generateExplanations(scan: TokenScanResult): Promise<AiResult> {
+  // Return cached explanation if available (avoids burning quota on repeat scans)
+  const cacheKey = `ai:${scan.mint}`;
+  const cached = cache.get<AiResult>(cacheKey);
+  if (cached) return cached;
 
   try {
-    const genAI = getClient();
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      systemInstruction: SYSTEM_INSTRUCTIONS,
-    });
+    const ai = getClient();
 
     const scanSummary = {
       verdict: scan.verdict,
@@ -50,31 +60,53 @@ export async function generateExplanations(scan: TokenScanResult): Promise<{
       marketData: scan.marketData,
     };
 
-    const prompt = `Here is the scan result for Solana token ${scan.name ?? scan.mint}:
+    const prompt = `Here is the security scan for Solana token "${scan.name ?? scan.mint}" (mint: ${scan.mint}).
 
 ${JSON.stringify(scanSummary, null, 2)}
 
-Respond with valid JSON (no markdown) in this exact shape:
+Respond in this exact JSON shape:
 {
-  "summary": "<overall plain-English summary, max 120 words, include the risk level>",
+  "summary": "<overall plain-English summary, max 120 words, state the risk level>",
   "checkExplanations": {
-    "<check_id>": "<plain-English explanation of this finding, max 40 words>"
+    "<check_id>": "<plain-English explanation, max 40 words>"
   }
 }
-Only include check IDs that are "warning" or "fail" status. Do not include "pass" or "unavailable" checks.`;
+Only include check IDs with status "warning" or "fail". Never invent findings not present in the data above.`;
 
-    const result = await model.generateContent(prompt);
-    const text = result.response.text().trim();
+    const responsePromise = ai.models.generateContent({
+      model: MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTIONS,
+        responseMimeType: "application/json",
+      },
+    });
 
-    const json = text.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/, "");
-    const parsed = JSON.parse(json) as {
-      summary: string;
-      checkExplanations: Record<string, string>;
-    };
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`Gemini timed out after ${TIMEOUT_MS}ms`)), TIMEOUT_MS)
+    );
 
-    return parsed;
-  } catch (err) {
-    console.error("[Copycat] Gemini error:", err);
-    return failback;
+    const response = await Promise.race([responsePromise, timeoutPromise]);
+    const text = (response.text ?? "").trim()
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "");
+
+    const result = JSON.parse(text) as AiResult;
+
+    cache.set(cacheKey, result, AI_CACHE_TTL);
+    return result;
+  } catch (err: unknown) {
+    // Log the full error so it appears in the Next.js server console
+    if (err instanceof Error) {
+      console.error("[Copycat/AI] Error:", err.message);
+      const rich = err as unknown as Record<string, unknown>;
+      if (rich.status) console.error("[Copycat/AI] HTTP status:", rich.status);
+      if (rich.errorDetails) console.error("[Copycat/AI] Details:", JSON.stringify(rich.errorDetails));
+      if (rich.response) console.error("[Copycat/AI] Response body:", JSON.stringify(rich.response));
+    } else {
+      console.error("[Copycat/AI] Unknown error:", err);
+    }
+    return FALLBACK;
   }
 }
