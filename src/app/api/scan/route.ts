@@ -9,8 +9,6 @@ import { cache } from "@/lib/cache";
 import { THRESHOLDS } from "@/config/thresholds";
 import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types";
 
-export const runtime = "nodejs";
-
 export async function GET(req: NextRequest): Promise<NextResponse<ApiScanResponse | ApiErrorResponse>> {
   const mint = req.nextUrl.searchParams.get("mint")?.trim();
 
