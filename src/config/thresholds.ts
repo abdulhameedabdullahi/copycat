@@ -1,4 +1,4 @@
-export const SCORING_VERSION = "2.1.0";
+export const SCORING_VERSION = "2.2.0";
 
 export const THRESHOLDS = {
   // Contract authorities
@@ -57,11 +57,10 @@ export const THRESHOLDS = {
     freeze_authority: 13,
     liquidity: 13,
     pool_age: 8,
-    holder_concentration: 20,
+    holder_concentration: 23,
     buy_sell_ratio: 12,
     token2022_risk: 8,
     metadata_mutability: 5,
-    holder_owners: 3,
   },
 
   // Coverage threshold: below this %, label becomes "Not enough data"

@@ -299,8 +299,8 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     // URI unreachable is informational (appended to rawValue) — never escalates status
     const uriNote = md.uriReachable === false ? " + URI unreachable" : "";
     const rawVal = `Mutable${uriNote}`;
-    // Verified: mutable is expected (pass); others: worth flagging (warning)
-    const status: CheckStatus = inputs.verdict === "verified" ? "pass" : "warning";
+    // Verified: mutable is expected and not a risk signal (info); others: flag it (warning)
+    const status: CheckStatus = inputs.verdict === "verified" ? "info" : "warning";
     checks.push(check("metadata_mutability", "Metadata", status, rawVal, {
       rawValue: rawVal,
       authorityAddress: md.updateAuthority ?? undefined,
@@ -358,67 +358,58 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     }
   }
 
-  // ── Holder concentration (CoinGecko / raw accounts) ──────────────────────
-  const cgHolders = inputs.securityInfo?.data?.attributes?.top_holders;
-  let top10Share: number | null = null;
-  let holderSource: "CoinGecko" | "Solana RPC" = "CoinGecko";
+  // ── Holder concentration (owner-level primary; account-level fallback) ──────
+  // Cap at warning for verified tokens — large holders may be team/treasury/exchange wallets
+  const verifiedCap = inputs.verdict === "verified" ? "warning" : "fail";
 
-  if (cgHolders && cgHolders.length > 0) {
-    top10Share = cgHolders.slice(0, 10).reduce((sum, h) => sum + (h.percentage ?? 0), 0);
-    holderSource = "CoinGecko";
-  } else if (inputs.largestHolders.length > 0 && inputs.mintInfo?.supply) {
-    const totalSupply = BigInt(inputs.mintInfo.supply);
-    const top10Amount = inputs.largestHolders
-      .slice(0, 10)
-      .reduce((sum, h) => sum + BigInt(h.amount), BigInt(0));
-    top10Share = totalSupply > 0
-      ? Number((top10Amount * BigInt(10000)) / totalSupply) / 100
-      : null;
-    holderSource = "Solana RPC";
-  }
-
-  if (top10Share === null) {
-    checks.push(check("holder_concentration", "Top 10 account share", "unavailable", null, {
-      rawValue: null,
-      dataSource: "CoinGecko",
-      observedAt,
-    }));
-  } else {
-    const label = `${top10Share.toFixed(1)}%`;
-    const ev: CheckEvidence = { rawValue: label, dataSource: holderSource, observedAt };
-    if (top10Share <= THRESHOLDS.holderConcentration.low) {
-      checks.push(check("holder_concentration", "Top 10 account share", "pass", label, ev));
-    } else if (top10Share <= THRESHOLDS.holderConcentration.medium) {
-      checks.push(check("holder_concentration", "Top 10 account share", "warning", label, ev));
-    } else {
-      checks.push(check("holder_concentration", "Top 10 account share", "fail", label, ev));
-    }
-  }
-
-  // ── Holder concentration by owner (deduplicated) ──────────────────────────
   const ho = inputs.holderOwners;
-  if (!ho) {
-    checks.push(check("holder_owners", "Top owner concentration", "unavailable", null, {
-      rawValue: null,
-      dataSource: "Solana RPC",
-      observedAt,
-    }));
-  } else {
+  if (ho) {
+    // Primary: deduplicated owner-level concentration (excludes PDAs and DEX vaults)
     const pct = ho.top10Share;
-    const label = `Top 10 owners: ${pct.toFixed(1)}%`;
-    const ev: CheckEvidence = {
-      rawValue: label,
-      dataSource: "Solana RPC",
-      observedAt,
-    };
-    // Cap at warning for verified tokens — large holders may be team/treasury/exchange wallets
-    const maxStatus = inputs.verdict === "verified" ? "warning" : "fail";
+    const label = `${pct.toFixed(1)}% (top 10 owners)`;
+    const ev: CheckEvidence = { rawValue: label, dataSource: "Solana RPC", observedAt };
     if (pct > 50) {
-      checks.push(check("holder_owners", "Top owner concentration", maxStatus, label, ev));
+      checks.push(check("holder_concentration", "Holder concentration", verifiedCap, label, ev));
     } else if (pct > 25) {
-      checks.push(check("holder_owners", "Top owner concentration", "warning", label, ev));
+      checks.push(check("holder_concentration", "Holder concentration", "warning", label, ev));
     } else {
-      checks.push(check("holder_owners", "Top owner concentration", "pass", label, ev));
+      checks.push(check("holder_concentration", "Holder concentration", "pass", label, ev));
+    }
+  } else {
+    // Fallback: raw account-level data when owner lookup was unavailable
+    const cgHolders = inputs.securityInfo?.data?.attributes?.top_holders;
+    let top10Share: number | null = null;
+    let holderSource: "CoinGecko" | "Solana RPC" = "CoinGecko";
+
+    if (cgHolders && cgHolders.length > 0) {
+      top10Share = cgHolders.slice(0, 10).reduce((sum, h) => sum + (h.percentage ?? 0), 0);
+    } else if (inputs.largestHolders.length > 0 && inputs.mintInfo?.supply) {
+      const totalSupply = BigInt(inputs.mintInfo.supply);
+      const top10Amount = inputs.largestHolders
+        .slice(0, 10)
+        .reduce((sum, h) => sum + BigInt(h.amount), BigInt(0));
+      top10Share = totalSupply > 0
+        ? Number((top10Amount * BigInt(10000)) / totalSupply) / 100
+        : null;
+      holderSource = "Solana RPC";
+    }
+
+    if (top10Share === null) {
+      checks.push(check("holder_concentration", "Holder concentration", "unavailable", null, {
+        rawValue: null,
+        dataSource: "CoinGecko",
+        observedAt,
+      }));
+    } else {
+      const label = `${top10Share.toFixed(1)}% (top 10 accounts)`;
+      const ev: CheckEvidence = { rawValue: label, dataSource: holderSource, observedAt };
+      if (top10Share <= THRESHOLDS.holderConcentration.low) {
+        checks.push(check("holder_concentration", "Holder concentration", "pass", label, ev));
+      } else if (top10Share <= THRESHOLDS.holderConcentration.medium) {
+        checks.push(check("holder_concentration", "Holder concentration", "warning", label, ev));
+      } else {
+        checks.push(check("holder_concentration", "Holder concentration", verifiedCap, label, ev));
+      }
     }
   }
 

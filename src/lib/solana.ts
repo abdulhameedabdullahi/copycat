@@ -6,6 +6,57 @@ function getConnection(): Connection {
   return new Connection(rpc, "confirmed");
 }
 
+class RpcRateLimiter {
+  private active = 0;
+  private readonly maxConcurrent: number;
+  private readonly minIntervalMs: number;
+  private lastStartMs = 0;
+  private readonly queue: Array<() => void> = [];
+
+  constructor(maxConcurrent = 5, ratePerSecond = 8) {
+    this.maxConcurrent = maxConcurrent;
+    this.minIntervalMs = Math.floor(1000 / ratePerSecond);
+  }
+
+  async run<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
+    if (this.active >= this.maxConcurrent) {
+      await new Promise<void>((resolve) => this.queue.push(resolve));
+    }
+    const gap = Date.now() - this.lastStartMs;
+    if (gap < this.minIntervalMs) {
+      await new Promise((r) => setTimeout(r, this.minIntervalMs - gap));
+    }
+    this.lastStartMs = Date.now();
+    this.active++;
+    try {
+      let lastErr: unknown;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          return await fn();
+        } catch (err: unknown) {
+          lastErr = err;
+          const is429 =
+            err instanceof Error &&
+            (err.message.includes("429") ||
+              err.message.toLowerCase().includes("rate limit") ||
+              err.message.includes("Too Many Requests"));
+          if (is429 && attempt < maxRetries) {
+            await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastErr;
+    } finally {
+      this.active--;
+      this.queue.shift()?.();
+    }
+  }
+}
+
+const rpcLimiter = new RpcRateLimiter(5, 8);
+
 export interface RawToken2022Extension {
   extension: string;
   state: Record<string, unknown>;
@@ -49,7 +100,7 @@ export async function getMintAccountInfo(mintAddress: string): Promise<MintAccou
   const pubkey = new PublicKey(mintAddress);
 
   try {
-    const response = await conn.getParsedAccountInfo(pubkey);
+    const response = await rpcLimiter.run(() => conn.getParsedAccountInfo(pubkey));
 
     if (!response.value) {
       return null;
@@ -102,7 +153,7 @@ export async function getLargestHolders(mintAddress: string): Promise<LargestHol
   try {
     const conn = getConnection();
     const pubkey = new PublicKey(mintAddress);
-    const result = await conn.getTokenLargestAccounts(pubkey);
+    const result = await rpcLimiter.run(() => conn.getTokenLargestAccounts(pubkey));
     return result.value.map((v) => ({
       address: v.address.toBase58(),
       amount: v.amount,
@@ -196,7 +247,7 @@ export async function getMetaplexMetadata(mintAddress: string): Promise<TokenMet
     );
 
     const conn = getConnection();
-    const accountInfo = await conn.getAccountInfo(metadataPDA);
+    const accountInfo = await rpcLimiter.run(() => conn.getAccountInfo(metadataPDA));
     if (!accountInfo?.data || accountInfo.data.length < 1) return null;
 
     const data = Buffer.from(accountInfo.data);
@@ -300,24 +351,14 @@ export async function getHolderOwners(
   const conn = getConnection();
   const pubkeys = holders.map((h) => new PublicKey(h.address));
 
-  // One batch RPC call; retry once after 1s on failure (rate-limit resilience)
   let accountInfos: unknown[];
-  let fetchOk = false;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await conn.getMultipleParsedAccounts(pubkeys);
-      accountInfos = res.value as unknown[];
-      fetchOk = true;
-      break;
-    } catch (err) {
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 1_000));
-      } else {
-        console.error("[Copycat/Solana] getHolderOwners batch fetch failed:", err);
-      }
-    }
+  try {
+    const res = await rpcLimiter.run(() => conn.getMultipleParsedAccounts(pubkeys));
+    accountInfos = res.value as unknown[];
+  } catch (err) {
+    console.error("[Copycat/Solana] getHolderOwners batch fetch failed:", err);
+    return null;
   }
-  if (!fetchOk) return null;
 
   // Group balances: wallet owners vs. program-controlled (PDAs + known DEX programs)
   const walletMap = new Map<string, bigint>();
@@ -387,9 +428,11 @@ export async function getWalletTokens(walletAddress: string): Promise<WalletToke
   try {
     const conn = getConnection();
     const pubkey = new PublicKey(walletAddress);
-    const accounts = await conn.getParsedTokenAccountsByOwner(pubkey, {
-      programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
-    });
+    const accounts = await rpcLimiter.run(() =>
+      conn.getParsedTokenAccountsByOwner(pubkey, {
+        programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+      })
+    );
 
     return accounts.value
       .map((a) => {
@@ -434,7 +477,7 @@ export async function classifyAccount(address: string): Promise<AccountKind> {
   try {
     const conn = getConnection();
     const pubkey = new PublicKey(address);
-    const info = await conn.getParsedAccountInfo(pubkey);
+    const info = await rpcLimiter.run(() => conn.getParsedAccountInfo(pubkey));
 
     if (!info.value) return { kind: "not-found" };
 

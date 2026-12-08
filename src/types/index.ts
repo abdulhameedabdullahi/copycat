@@ -1,4 +1,4 @@
-export type CheckStatus = "pass" | "warning" | "fail" | "unavailable";
+export type CheckStatus = "pass" | "info" | "warning" | "fail" | "unavailable";
 
 // Token-2022 extension entry (severity-classified)
 export interface TokenExtension {

@@ -51,8 +51,8 @@ export default async function ScanPage({ params, searchParams }: Props) {
 
   if (!scan) notFound();
 
-  const needsAttention = scan.checks.filter((c) => c.status !== "pass");
-  const passes = scan.checks.filter((c) => c.status === "pass");
+  const needsAttention = scan.checks.filter((c) => c.status === "warning" || c.status === "fail" || c.status === "unavailable");
+  const passes = scan.checks.filter((c) => c.status === "pass" || c.status === "info");
 
   return (
     <main className="min-h-screen bg-surface py-6 px-3 sm:py-8 sm:px-4">

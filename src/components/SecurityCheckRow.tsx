@@ -37,6 +37,18 @@ const STATUS_CONFIG = {
       </svg>
     ),
   },
+  info: {
+    label: "Info",
+    badgeBg: "bg-unlisted-soft",
+    badgeText: "text-ink-muted",
+    icon: (
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <line x1="12" y1="11" x2="12" y2="17" />
+        <line x1="12" y1="7" x2="12.01" y2="7" />
+      </svg>
+    ),
+  },
   unavailable: {
     label: "Unavailable",
     badgeBg: "bg-unlisted-soft",
