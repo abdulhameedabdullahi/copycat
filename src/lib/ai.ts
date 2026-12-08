@@ -4,7 +4,7 @@ import { GoogleGenAI } from "@google/genai";
 import type { TokenScanResult, SecurityCheck } from "@/types";
 import { cache } from "./cache";
 
-const MODEL = "gemini-3.5-flash-lite";
+const MODEL = "gemini-flash-lite-latest";
 const AI_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 const TIMEOUT_MS = 15_000;
 
@@ -26,7 +26,7 @@ function getClient(): GoogleGenAI {
     console.error("[Copycat/AI] GEMINI_API_KEY is not set.");
     throw new Error("GEMINI_API_KEY is not set");
   }
-  return new GoogleGenAI({ apiKey: key });
+  return new GoogleGenAI({ apiKey: key, apiVersion: "v1beta" });
 }
 
 export interface AiResult {
