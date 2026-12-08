@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders, classifyAccount } from "@/lib/solana";
+import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders, classifyAccount, getMetaplexMetadata, getHolderOwners } from "@/lib/solana";
 import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
-import { runSecurityChecks } from "@/lib/security";
+import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
 import { computeScore } from "@/lib/scoring";
 import { generateExplanations } from "@/lib/ai";
 import { cache } from "@/lib/cache";
 import { THRESHOLDS } from "@/config/thresholds";
-import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types";
+import type { TokenScanResult, ApiScanResponse, ApiErrorResponse, TokenMetadata } from "@/types";
 
 export const maxDuration = 30;
 
@@ -15,12 +15,13 @@ export const maxDuration = 30;
 const inFlight = new Map<string, Promise<TokenScanResult>>();
 
 async function buildScanResult(mint: string, noCache: boolean): Promise<TokenScanResult> {
-  const [mintInfo, largestHolders, onchainToken, securityInfo, pools] = await Promise.all([
+  const [mintInfo, largestHolders, onchainToken, securityInfo, pools, metaplexMeta] = await Promise.all([
     getMintAccountInfo(mint),
     getLargestHolders(mint),
     getOnchainToken(mint),
     getTokenSecurityInfo(mint),
     getTokenPools(mint),
+    getMetaplexMetadata(mint),
   ]);
 
   const attrs = onchainToken?.data?.attributes;
@@ -28,13 +29,45 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
   const symbol = attrs?.symbol ?? null;
   const logoUrl = attrs?.image_url ?? null;
 
+  // Start holder owners fetch in parallel while running identity checks.
+  // 7s hard cap so a slow or rate-limited RPC never blocks the full scan.
+  const holderOwnersPromise = Promise.race([
+    getHolderOwners(largestHolders, mintInfo?.supply ?? null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 7_000)),
+  ]);
+
   let identity = await checkIdentity(mint, name, symbol);
   identity = detectConflict(identity, name, symbol);
+
+  // Determine metadata source: Token-2022 → tokenMetadata extension; SPL → Metaplex PDA
+  let tokenMetadata: TokenMetadata | null = metaplexMeta;
+  if (mintInfo?.program === "spl-token-2022") {
+    const tmExt = mintInfo.extensions.find((e) => e.extension === "tokenMetadata");
+    if (tmExt) {
+      const ua = (tmExt.state.updateAuthority as string | undefined) ?? null;
+      tokenMetadata = {
+        updateAuthority: ua || null,
+        isMutable: !!ua,
+        name: (tmExt.state.name as string | undefined) ?? null,
+        symbol: (tmExt.state.symbol as string | undefined) ?? null,
+        uri: (tmExt.state.uri as string | undefined) ?? null,
+        uriReachable: null,
+        source: "token2022",
+      };
+    } else {
+      tokenMetadata = null;
+    }
+  }
+
+  const holderOwners = await holderOwnersPromise;
 
   const topPools = getTopPools(pools);
   const filteredPools: typeof pools = { data: topPools };
 
-  const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools: filteredPools });
+  // Build the display-ready extension list
+  const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);
+
+  const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools: filteredPools, tokenMetadata, holderOwners });
   const score = computeScore(identity.verdict, checks);
 
   const totalLiquidityUsd = topPools.length > 0
@@ -66,6 +99,9 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
     verdictDetails: identity.verdictDetails,
     listedCoin: identity.listedCoin,
     checks,
+    extensions,
+    tokenMetadata,
+    holderOwners,
     score,
     aiSummary: null,
     marketData: {

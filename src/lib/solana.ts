@@ -1,8 +1,14 @@
 import { Connection, PublicKey } from "@solana/web3.js";
+import type { HolderOwnerConcentration, TokenMetadata } from "@/types";
 
 function getConnection(): Connection {
   const rpc = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
   return new Connection(rpc, "confirmed");
+}
+
+export interface RawToken2022Extension {
+  extension: string;
+  state: Record<string, unknown>;
 }
 
 export interface MintAccountInfo {
@@ -12,6 +18,7 @@ export interface MintAccountInfo {
   decimals: number | null;
   isInitialized: boolean;
   program: string; // "spl-token" | "spl-token-2022"
+  extensions: RawToken2022Extension[];
 }
 
 interface ParsedMintInfo {
@@ -20,6 +27,7 @@ interface ParsedMintInfo {
   supply?: string;
   decimals?: number;
   isInitialized?: boolean;
+  extensions?: RawToken2022Extension[];
 }
 
 interface ParsedAccountData {
@@ -44,14 +52,11 @@ export async function getMintAccountInfo(mintAddress: string): Promise<MintAccou
     const response = await conn.getParsedAccountInfo(pubkey);
 
     if (!response.value) {
-      // Account does not exist on-chain
       return null;
     }
 
     const data = response.value.data;
 
-    // getParsedAccountInfo returns either Buffer (raw, unrecognised program)
-    // or ParsedAccountData (spl-token / spl-token-2022 and others with RPC parsers).
     if (!data || typeof data !== "object" || !("parsed" in data)) {
       console.error(
         `[Copycat/Solana] ${mintAddress}: account data was not parsed by RPC.` +
@@ -62,7 +67,6 @@ export async function getMintAccountInfo(mintAddress: string): Promise<MintAccou
 
     const parsed = data as unknown as ParsedAccountData;
 
-    // Both spl-token and spl-token-2022 mint accounts have type "mint"
     if (parsed.parsed?.type !== "mint") {
       console.error(
         `[Copycat/Solana] ${mintAddress}: account type is "${parsed.parsed?.type}", not "mint".` +
@@ -80,6 +84,7 @@ export async function getMintAccountInfo(mintAddress: string): Promise<MintAccou
       decimals: info.decimals ?? null,
       isInitialized: info.isInitialized ?? false,
       program: parsed.program,
+      extensions: info.extensions ?? [],
     };
   } catch (err) {
     console.error(`[Copycat/Solana] getMintAccountInfo failed for ${mintAddress}:`, err);
@@ -108,6 +113,217 @@ export async function getLargestHolders(mintAddress: string): Promise<LargestHol
     return [];
   }
 }
+
+// ── Metaplex metadata PDA ─────────────────────────────────────────────────────
+
+const METAPLEX_PROGRAM_ID_STR = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
+const MAX_NAME_LENGTH = 32;
+const MAX_SYMBOL_LENGTH = 10;
+const MAX_URI_LENGTH = 200;
+
+function readFixedString(buf: Buffer, offset: number, maxLen: number): [string, number] {
+  if (offset + 4 > buf.length) return ["", offset + 4 + maxLen];
+  const len = buf.readUInt32LE(offset);
+  const actual = Math.min(len, maxLen, buf.length - offset - 4);
+  const str = buf.slice(offset + 4, offset + 4 + actual).toString("utf8").replace(/\0/g, "").trim();
+  return [str, offset + 4 + maxLen];
+}
+
+function isSafeMetadataUri(uri: string): boolean {
+  if (!uri.startsWith("https://")) return false;
+  try {
+    const url = new URL(uri);
+    const h = url.hostname.toLowerCase();
+    if (!h.includes(".")) return false;
+    if (/^(localhost|127\.|0\.0\.0\.|::1$|169\.254\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(h)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function checkUriReachable(uri: string): Promise<boolean> {
+  if (!isSafeMetadataUri(uri)) return false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3_000);
+    const res = await fetch(uri, { signal: ctrl.signal, method: "HEAD" });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function getMetaplexMetadata(mintAddress: string): Promise<TokenMetadata | null> {
+  try {
+    const METAPLEX_PROGRAM_ID = new PublicKey(METAPLEX_PROGRAM_ID_STR);
+    const mintPubkey = new PublicKey(mintAddress);
+
+    const [metadataPDA] = await PublicKey.findProgramAddress(
+      [
+        Buffer.from("metadata"),
+        Buffer.from(METAPLEX_PROGRAM_ID.toBytes()),
+        Buffer.from(mintPubkey.toBytes()),
+      ],
+      METAPLEX_PROGRAM_ID
+    );
+
+    const conn = getConnection();
+    const accountInfo = await conn.getAccountInfo(metadataPDA);
+    if (!accountInfo?.data || accountInfo.data.length < 1) return null;
+
+    const data = Buffer.from(accountInfo.data);
+
+    // key byte must be 4 (MetadataV1)
+    if (data[0] !== 4) return null;
+
+    // updateAuthority at offset 1 (32 bytes)
+    const updateAuthority = new PublicKey(data.slice(1, 33)).toBase58();
+
+    // skip mint (32 bytes at offset 33); name starts at offset 65
+    let offset = 65;
+    let name: string, symbol: string, uri: string;
+    [name, offset] = readFixedString(data, offset, MAX_NAME_LENGTH);
+    [symbol, offset] = readFixedString(data, offset, MAX_SYMBOL_LENGTH);
+    [uri, offset] = readFixedString(data, offset, MAX_URI_LENGTH);
+
+    // seller_fee_basis_points: 2 bytes
+    offset += 2;
+
+    // creators: 1 byte option
+    if (offset < data.length && data[offset] === 1) {
+      offset += 1;
+      if (offset + 4 <= data.length) {
+        const count = data.readUInt32LE(offset);
+        offset += 4 + count * 34; // 32 (address) + 1 (verified) + 1 (share)
+      }
+    } else {
+      offset += 1;
+    }
+
+    // primary_sale_happened: 1 byte
+    offset += 1;
+
+    // is_mutable: 1 byte
+    const isMutable = offset < data.length ? data[offset] === 1 : true;
+
+    const uriReachable = uri ? await checkUriReachable(uri) : null;
+
+    return {
+      updateAuthority,
+      isMutable,
+      name: name || null,
+      symbol: symbol || null,
+      uri: uri || null,
+      uriReachable,
+      source: "metaplex",
+    };
+  } catch (err) {
+    console.error(`[Copycat/Solana] getMetaplexMetadata failed for ${mintAddress}:`, err);
+    return null;
+  }
+}
+
+// ── Holder owner concentration ────────────────────────────────────────────────
+
+const BURN_ADDRESS = "1nc1nerator11111111111111111111111111111111";
+
+const KNOWN_DEX_PROGRAMS = new Set([
+  "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8", // Raydium AMM v4
+  "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK", // Raydium CLMM
+  "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C", // Raydium CPMM
+  "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc",  // Orca Whirlpool
+  "9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP", // Orca v1
+  "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",  // Jupiter Aggregator v6
+  "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo",  // Meteora DLMM
+  "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EkSX2zQS", // Meteora dynamic AMM
+  "MERLuDFBMmsHnsBPZw2sDQZHvXFMwp8EdjudcU2pgJto",  // Mercurial
+  "srmqPvymJeFKQ4zGQed1GFppgkRHL9kaELCbyksJtPX",   // Serum DEX v3
+]);
+
+interface ParsedTokenAccountInfo {
+  program: string;
+  parsed: { type: string; info: { owner?: string; mint?: string } };
+}
+
+export async function getHolderOwners(
+  holders: LargestHolder[],
+  supply: string | null
+): Promise<HolderOwnerConcentration | null> {
+  if (holders.length === 0 || !supply) return null;
+
+  let totalSupply: bigint;
+  try {
+    totalSupply = BigInt(supply);
+    if (totalSupply === BigInt(0)) return null;
+  } catch {
+    return null;
+  }
+
+  const conn = getConnection();
+  const pubkeys = holders.map((h) => new PublicKey(h.address));
+
+  // One batch RPC call for all 20 accounts instead of 20 individual requests
+  let accountInfos: unknown[];
+  try {
+    const res = await conn.getMultipleParsedAccounts(pubkeys);
+    accountInfos = res.value as unknown[];
+  } catch (err) {
+    console.error("[Copycat/Solana] getHolderOwners batch fetch failed:", err);
+    return null;
+  }
+
+  // Group balances by owner
+  const ownerMap = new Map<string, bigint>();
+
+  for (let i = 0; i < holders.length; i++) {
+    const holder = holders[i];
+    const info = accountInfos[i] as { data?: unknown } | null | undefined;
+    if (!info) continue;
+
+    const data = info.data;
+    if (!data || typeof data !== "object" || !("parsed" in data)) continue;
+
+    const parsed = data as unknown as ParsedTokenAccountInfo;
+    if (parsed.parsed?.type !== "account") continue;
+
+    const owner = parsed.parsed.info?.owner;
+    if (!owner) continue;
+
+    if (owner === BURN_ADDRESS || holder.address === BURN_ADDRESS) continue;
+    if (KNOWN_DEX_PROGRAMS.has(owner)) continue;
+
+    let amount: bigint;
+    try { amount = BigInt(holder.amount); } catch { continue; }
+    if (amount === BigInt(0)) continue;
+
+    ownerMap.set(owner, (ownerMap.get(owner) ?? BigInt(0)) + amount);
+  }
+
+  if (ownerMap.size === 0) return null;
+
+  const sorted = Array.from(ownerMap.entries())
+    .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+    .map(([owner, amount]) => ({
+      owner,
+      percentage: Math.round((Number((amount * BigInt(10000)) / totalSupply)) / 100 * 10) / 10,
+      isProgram: false,
+    }));
+
+  const top5Share = Math.round(sorted.slice(0, 5).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
+  const top10Share = Math.round(sorted.slice(0, 10).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
+
+  return {
+    top5Share,
+    top10Share,
+    largestOwner: sorted[0] ?? null,
+    owners: sorted.slice(0, 10),
+    note: "Based on the 20 largest token accounts",
+  };
+}
+
+// ── Wallet tokens ─────────────────────────────────────────────────────────────
 
 export interface WalletToken {
   mint: string;
@@ -173,7 +389,6 @@ export async function classifyAccount(address: string): Promise<AccountKind> {
     const owner = info.value.owner.toBase58();
     const data = info.value.data;
 
-    // Parsed SPL token or token-2022 account
     if (typeof data === "object" && "parsed" in data) {
       const parsed = data as unknown as { program: string; parsed: { type: string } };
       if (parsed.parsed?.type === "mint") return { kind: "mint" };
@@ -182,15 +397,11 @@ export async function classifyAccount(address: string): Promise<AccountKind> {
       }
     }
 
-    // Native program accounts
     if (address === SYSTEM_PROGRAM) return { kind: "program" };
     if (owner === BPF_LOADER || owner === "BPFLoader2111111111111111111111111111111111") return { kind: "program" };
     if (owner === TOKEN_PROGRAM || owner === TOKEN_2022_PROGRAM) return { kind: "token-account", detail: `owned by ${owner.slice(0, 8)}…` };
 
-    // Wallet = owned by system program, non-executable
     if (owner === SYSTEM_PROGRAM && !info.value.executable) return { kind: "wallet" };
-
-    // Executable = on-chain program
     if (info.value.executable) return { kind: "program" };
 
     return { kind: "unknown" };

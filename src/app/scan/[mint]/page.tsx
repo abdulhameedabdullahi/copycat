@@ -8,6 +8,7 @@ import { VerdictBadge } from "@/components/VerdictBadge";
 import { RiskScoreGauge } from "@/components/RiskScoreGauge";
 import { SecurityCheckRow } from "@/components/SecurityCheckRow";
 import { AiSummary } from "@/components/AiSummary";
+import { TokenExtensionsPanel } from "@/components/TokenExtensionsPanel";
 import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types";
 import { formatUsd } from "@/lib/format";
 
@@ -176,6 +177,51 @@ export default async function ScanPage({ params, searchParams }: Props) {
             )}
           </div>
         </div>
+
+        {/* Token-2022 extensions panel */}
+        {scan.extensions.length > 0 && (
+          <TokenExtensionsPanel extensions={scan.extensions} />
+        )}
+
+        {/* Holder owner breakdown */}
+        {scan.holderOwners && (
+          <div className="bg-surface-raised border border-line rounded-[6px] p-6">
+            <h2 className="type-heading text-ink mb-1">Holder concentration by owner</h2>
+            <p className="type-small text-ink-muted mb-4">{scan.holderOwners.note}</p>
+            <div className="grid grid-cols-2 gap-4 mb-4">
+              <div>
+                <div className="type-label text-ink-muted mb-1">Top 5 owners</div>
+                <div className="type-figure text-ink">{scan.holderOwners.top5Share.toFixed(1)}%</div>
+              </div>
+              <div>
+                <div className="type-label text-ink-muted mb-1">Top 10 owners</div>
+                <div className="type-figure text-ink">{scan.holderOwners.top10Share.toFixed(1)}%</div>
+              </div>
+            </div>
+            {scan.holderOwners.largestOwner && (
+              <div className="mb-4">
+                <div className="type-label text-ink-muted mb-1">Largest single owner</div>
+                <div className="flex items-baseline gap-2">
+                  <span className="type-address text-ink break-all">{scan.holderOwners.largestOwner.owner}</span>
+                  <span className="type-label text-ink-muted shrink-0">
+                    {scan.holderOwners.largestOwner.percentage.toFixed(1)}%
+                  </span>
+                </div>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              {scan.holderOwners.owners.map((o, i) => (
+                <div key={o.owner} className="flex items-center gap-2">
+                  <span className="type-small text-ink-muted w-5 shrink-0">{i + 1}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="type-address text-ink-muted truncate text-xs">{o.owner}</div>
+                  </div>
+                  <span className="type-small text-ink shrink-0 w-14 text-right">{o.percentage.toFixed(1)}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Footer */}
         <p className="type-small text-ink-muted text-center pb-4">

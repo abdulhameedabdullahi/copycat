@@ -47,9 +47,9 @@ export function computeScore(
   verdict: IdentityVerdict,
   checks: SecurityCheck[]
 ): RiskScoreBreakdown {
-  const contract = categoryScore(checks, ["mint_authority", "freeze_authority"]);
+  const contract = categoryScore(checks, ["mint_authority", "freeze_authority", "token2022_risk", "metadata_mutability"]);
   const liquidity = categoryScore(checks, ["liquidity", "pool_age"]);
-  const holder = categoryScore(checks, ["holder_concentration"]);
+  const holder = categoryScore(checks, ["holder_concentration", "holder_owners"]);
   const trading = categoryScore(checks, ["buy_sell_ratio"]);
 
   const w = THRESHOLDS.weights;
@@ -89,11 +89,15 @@ export function computeScore(
     return { ...base, label: "Not enough data" };
   }
 
-  // Critical rule: unlisted token with active freeze authority → at least Caution
+  // Critical rules for unlisted tokens
   if (verdict === "unlisted") {
-    const hasFreezeActive = checks.some(
-      (c) => c.id === "freeze_authority" && c.status === "warning"
-    );
+    const hasFreezeActive = checks.some((c) => c.id === "freeze_authority" && c.status === "warning");
+    // Dangerous Token-2022 extensions on unlisted tokens → at least High
+    const hasHighRiskExtensions = checks.some((c) => c.id === "token2022_risk" && c.status === "fail");
+    if (hasHighRiskExtensions) {
+      const numeric = numericLabel(total);
+      return { ...base, label: numeric === "Low" || numeric === "Caution" ? "High" : numeric };
+    }
     if (hasFreezeActive) {
       const numeric = numericLabel(total);
       return { ...base, label: numeric === "Low" ? "Caution" : numeric };

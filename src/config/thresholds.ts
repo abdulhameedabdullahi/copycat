@@ -1,4 +1,4 @@
-export const SCORING_VERSION = "2.0.0";
+export const SCORING_VERSION = "2.1.0";
 
 export const THRESHOLDS = {
   // Contract authorities
@@ -53,12 +53,15 @@ export const THRESHOLDS = {
 
   // Per-check weights for coverage calculation (must sum to 100)
   checkWeights: {
-    mint_authority: 20,
-    freeze_authority: 15,
-    liquidity: 15,
-    pool_age: 10,
-    holder_concentration: 25,
-    buy_sell_ratio: 15,
+    mint_authority: 18,
+    freeze_authority: 13,
+    liquidity: 13,
+    pool_age: 8,
+    holder_concentration: 20,
+    buy_sell_ratio: 12,
+    token2022_risk: 8,
+    metadata_mutability: 5,
+    holder_owners: 3,
   },
 
   // Coverage threshold: below this %, label becomes "Not enough data"

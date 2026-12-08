@@ -1,7 +1,7 @@
 import { THRESHOLDS } from "@/config/thresholds";
-import type { SecurityCheck, CheckStatus, CheckEvidence } from "@/types";
+import type { SecurityCheck, CheckStatus, CheckEvidence, TokenExtension, TokenMetadata, HolderOwnerConcentration } from "@/types";
 import type { TokenSecurityInfo, PoolData } from "./coingecko";
-import type { MintAccountInfo, LargestHolder } from "./solana";
+import type { MintAccountInfo, LargestHolder, RawToken2022Extension } from "./solana";
 
 function check(
   id: string,
@@ -18,6 +18,8 @@ export interface SecurityInputs {
   largestHolders: LargestHolder[];
   securityInfo: TokenSecurityInfo | null;
   pools: PoolData | null;
+  tokenMetadata: TokenMetadata | null;
+  holderOwners: HolderOwnerConcentration | null;
 }
 
 function resolveAuthority(
@@ -32,6 +34,142 @@ function resolveAuthority(
   if (!cgValue || cgValue === "null" || cgValue === "no" || cgValue === "none") return "revoked";
   return "active";
 }
+
+// ── Token-2022 extension helpers ──────────────────────────────────────────────
+
+const HIGH_RISK_EXT = new Set(["permanentDelegate", "nonTransferable", "pausableConfig"]);
+
+function extSeverity(ext: RawToken2022Extension): "high" | "medium" | "low" | "info" {
+  if (HIGH_RISK_EXT.has(ext.extension)) return "high";
+  if (ext.extension === "defaultAccountState" && (ext.state.state as string) === "frozen") return "high";
+  if (ext.extension === "transferHook") return "medium";
+  if (ext.extension === "transferFeeConfig") {
+    const bps = (ext.state.transferFeeBasisPoints as number) ?? 0;
+    return bps >= 1000 ? "high" : bps >= 100 ? "medium" : "low";
+  }
+  if (ext.extension === "mintCloseAuthority") return "low";
+  return "info";
+}
+
+function extLabel(ext: RawToken2022Extension): string {
+  const labels: Record<string, string> = {
+    permanentDelegate: "Permanent delegate",
+    nonTransferable: "Non-transferable",
+    pausableConfig: "Pausable",
+    defaultAccountState: "Default frozen",
+    transferHook: "Transfer hook",
+    transferFeeConfig: "Transfer fee",
+    mintCloseAuthority: "Close authority",
+  };
+  return labels[ext.extension] ?? ext.extension;
+}
+
+export function parseToken2022Extensions(rawExts: RawToken2022Extension[]): TokenExtension[] {
+  return rawExts.map((ext): TokenExtension => {
+    switch (ext.extension) {
+      case "permanentDelegate":
+        return {
+          type: "permanentDelegate", severity: "high", label: "Permanent delegate",
+          value: (ext.state.delegate as string) || null,
+          whyItMatters: "A fixed address can transfer or burn tokens from any holder's wallet without approval.",
+        };
+      case "transferHook":
+        return {
+          type: "transferHook", severity: "medium", label: "Transfer hook",
+          value: (ext.state.programId as string) || null,
+          whyItMatters: "A custom program runs on every transfer — it could block or modify transactions.",
+        };
+      case "transferFeeConfig": {
+        const bps = (ext.state.transferFeeBasisPoints as number) ?? 0;
+        const pct = (bps / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
+        const severity = bps >= 1000 ? "high" : bps >= 100 ? "medium" : "low";
+        return {
+          type: "transferFeeConfig", severity, label: "Transfer fee",
+          value: `${pct}%`,
+          whyItMatters: `${pct}% fee is deducted on every transfer.`,
+        };
+      }
+      case "defaultAccountState":
+        return {
+          type: "defaultAccountState",
+          severity: (ext.state.state as string) === "frozen" ? "high" : "info",
+          label: "Default account state",
+          value: ext.state.state as string,
+          whyItMatters: (ext.state.state as string) === "frozen"
+            ? "New holders receive frozen accounts and cannot transfer tokens until the issuer thaws them."
+            : "New token accounts start initialized.",
+        };
+      case "nonTransferable":
+        return {
+          type: "nonTransferable", severity: "high", label: "Non-transferable",
+          value: null,
+          whyItMatters: "Tokens cannot be transferred to any other wallet — you cannot sell or move them.",
+        };
+      case "pausableConfig":
+        return {
+          type: "pausableConfig", severity: "high", label: "Pausable transfers",
+          value: null,
+          whyItMatters: "The issuer can pause all transfers globally, preventing anyone from buying or selling.",
+        };
+      case "mintCloseAuthority":
+        return {
+          type: "mintCloseAuthority", severity: "low", label: "Mint close authority",
+          value: (ext.state.closeAuthority as string) || null,
+          whyItMatters: "The issuer can close the mint account and recover SOL rent if supply is zero.",
+        };
+      case "confidentialTransferMint":
+        return {
+          type: "confidentialTransferMint", severity: "info", label: "Confidential transfers",
+          value: null,
+          whyItMatters: "Supports encrypted transfer amounts using zero-knowledge proofs.",
+        };
+      case "metadataPointer":
+        return {
+          type: "metadataPointer", severity: "info", label: "Metadata pointer",
+          value: (ext.state.metadataAddress as string) || null,
+          whyItMatters: "Points to where token metadata is stored on-chain.",
+        };
+      case "tokenMetadata":
+        return {
+          type: "tokenMetadata", severity: "info", label: "On-chain metadata",
+          value: null,
+          whyItMatters: "Name, symbol, and URI stored directly on the mint account via Token-2022.",
+        };
+      case "interestBearingConfig":
+        return {
+          type: "interestBearingConfig", severity: "info", label: "Interest bearing",
+          value: null,
+          whyItMatters: "The token accrues interest over time — the displayed balance grows without transfers.",
+        };
+      case "confidentialTransferFeeConfig":
+        return {
+          type: "confidentialTransferFeeConfig", severity: "info", label: "Confidential fee config",
+          value: null,
+          whyItMatters: "Configures how transfer fees work for confidential (encrypted) transfers.",
+        };
+      case "cpiGuard":
+        return {
+          type: "cpiGuard", severity: "low", label: "CPI guard",
+          value: null,
+          whyItMatters: "Restricts cross-program invocations, limiting which programs can transfer tokens on behalf of an account.",
+        };
+      case "memoTransfer":
+        return {
+          type: "memoTransfer", severity: "info", label: "Memo transfer",
+          value: null,
+          whyItMatters: "Requires a memo on every incoming transfer.",
+        };
+      default:
+        return {
+          type: ext.extension, severity: "info", label: ext.extension,
+          value: null,
+          whyItMatters: "An unrecognised Token-2022 extension.",
+        };
+    }
+  });
+}
+
+// ── Main function ─────────────────────────────────────────────────────────────
 
 export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
   const checks: SecurityCheck[] = [];
@@ -62,7 +200,7 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
       inputs.securityInfo?.data?.attributes?.mint_authority ?? ""
     );
     checks.push(check("mint_authority", "Mint authority", "warning", `Active: ${fullAddr.slice(0, 8)}…`, {
-      rawValue: `Active`,
+      rawValue: "Active",
       authorityAddress: fullAddr,
       dataSource: hasRpcData ? "Solana RPC" : "CoinGecko",
       observedAt,
@@ -93,9 +231,71 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
       inputs.securityInfo?.data?.attributes?.freeze_authority ?? ""
     );
     checks.push(check("freeze_authority", "Freeze authority", "warning", `Active: ${fullAddr.slice(0, 8)}…`, {
-      rawValue: `Active`,
+      rawValue: "Active",
       authorityAddress: fullAddr,
       dataSource: hasRpcData ? "Solana RPC" : "CoinGecko",
+      observedAt,
+    }));
+  }
+
+  // ── Token-2022 risk extensions ────────────────────────────────────────────
+  const exts = inputs.mintInfo?.extensions ?? [];
+  const isToken2022 = inputs.mintInfo?.program === "spl-token-2022";
+
+  if (hasRpcData && isToken2022) {
+    const riskyExts = exts.filter((e) => {
+      const sev = extSeverity(e);
+      return sev === "high" || sev === "medium";
+    });
+    const highExts = riskyExts.filter((e) => extSeverity(e) === "high");
+
+    if (riskyExts.length === 0) {
+      checks.push(check("token2022_risk", "Token-2022 extensions", "pass", "No risky extensions", {
+        rawValue: "No risky extensions",
+        dataSource: "Solana RPC",
+        observedAt,
+      }));
+    } else {
+      const names = riskyExts.map((e) => extLabel(e)).join(", ");
+      const status: CheckStatus = highExts.length > 0 ? "fail" : "warning";
+      const delegate = exts.find((e) => e.extension === "permanentDelegate");
+      const authorityAddress = delegate
+        ? (delegate.state.delegate as string) || undefined
+        : undefined;
+      checks.push(check("token2022_risk", "Token-2022 extensions", status, names, {
+        rawValue: names,
+        authorityAddress,
+        dataSource: "Solana RPC",
+        observedAt,
+      }));
+    }
+  }
+  // SPL tokens don't have Token-2022 extensions — skip this check entirely
+
+  // ── Metadata mutability ───────────────────────────────────────────────────
+  const md = inputs.tokenMetadata;
+
+  if (!hasRpcData || md === null) {
+    checks.push(check("metadata_mutability", "Metadata", "unavailable", null, {
+      rawValue: null,
+      dataSource: "Solana RPC",
+      observedAt,
+    }));
+  } else if (!md.isMutable) {
+    checks.push(check("metadata_mutability", "Metadata", "pass", "Immutable", {
+      rawValue: "Immutable",
+      dataSource: "Solana RPC",
+      observedAt,
+    }));
+  } else {
+    // Mutable: check URI reachability to escalate severity
+    const uriProblem = md.uriReachable === false;
+    const rawVal = uriProblem ? "Mutable + URI unreachable" : "Mutable";
+    const status: CheckStatus = uriProblem ? "fail" : "warning";
+    checks.push(check("metadata_mutability", "Metadata", status, rawVal, {
+      rawValue: rawVal,
+      authorityAddress: md.updateAuthority ?? undefined,
+      dataSource: "Solana RPC",
       observedAt,
     }));
   }
@@ -149,30 +349,27 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     }
   }
 
-  // ── Holder concentration ──────────────────────────────────────────────────
+  // ── Holder concentration (CoinGecko / raw accounts) ──────────────────────
   const cgHolders = inputs.securityInfo?.data?.attributes?.top_holders;
   let top10Share: number | null = null;
   let holderSource: "CoinGecko" | "Solana RPC" = "CoinGecko";
 
   if (cgHolders && cgHolders.length > 0) {
-    top10Share = cgHolders
-      .slice(0, 10)
-      .reduce((sum, h) => sum + (h.percentage ?? 0), 0);
+    top10Share = cgHolders.slice(0, 10).reduce((sum, h) => sum + (h.percentage ?? 0), 0);
     holderSource = "CoinGecko";
   } else if (inputs.largestHolders.length > 0 && inputs.mintInfo?.supply) {
     const totalSupply = BigInt(inputs.mintInfo.supply);
     const top10Amount = inputs.largestHolders
       .slice(0, 10)
       .reduce((sum, h) => sum + BigInt(h.amount), BigInt(0));
-    top10Share =
-      totalSupply > 0
-        ? Number((top10Amount * BigInt(10000)) / totalSupply) / 100
-        : null;
+    top10Share = totalSupply > 0
+      ? Number((top10Amount * BigInt(10000)) / totalSupply) / 100
+      : null;
     holderSource = "Solana RPC";
   }
 
   if (top10Share === null) {
-    checks.push(check("holder_concentration", "Top 10 holder share", "unavailable", null, {
+    checks.push(check("holder_concentration", "Top 10 account share", "unavailable", null, {
       rawValue: null,
       dataSource: "CoinGecko",
       observedAt,
@@ -181,11 +378,36 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     const label = `${top10Share.toFixed(1)}%`;
     const ev: CheckEvidence = { rawValue: label, dataSource: holderSource, observedAt };
     if (top10Share <= THRESHOLDS.holderConcentration.low) {
-      checks.push(check("holder_concentration", "Top 10 holder share", "pass", label, ev));
+      checks.push(check("holder_concentration", "Top 10 account share", "pass", label, ev));
     } else if (top10Share <= THRESHOLDS.holderConcentration.medium) {
-      checks.push(check("holder_concentration", "Top 10 holder share", "warning", label, ev));
+      checks.push(check("holder_concentration", "Top 10 account share", "warning", label, ev));
     } else {
-      checks.push(check("holder_concentration", "Top 10 holder share", "fail", label, ev));
+      checks.push(check("holder_concentration", "Top 10 account share", "fail", label, ev));
+    }
+  }
+
+  // ── Holder concentration by owner (deduplicated) ──────────────────────────
+  const ho = inputs.holderOwners;
+  if (!ho) {
+    checks.push(check("holder_owners", "Top owner concentration", "unavailable", null, {
+      rawValue: null,
+      dataSource: "Solana RPC",
+      observedAt,
+    }));
+  } else {
+    const pct = ho.top10Share;
+    const label = `Top 10 owners: ${pct.toFixed(1)}%`;
+    const ev: CheckEvidence = {
+      rawValue: label,
+      dataSource: "Solana RPC",
+      observedAt,
+    };
+    if (pct > 50) {
+      checks.push(check("holder_owners", "Top owner concentration", "fail", label, ev));
+    } else if (pct > 25) {
+      checks.push(check("holder_owners", "Top owner concentration", "warning", label, ev));
+    } else {
+      checks.push(check("holder_owners", "Top owner concentration", "pass", label, ev));
     }
   }
 

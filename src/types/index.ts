@@ -1,5 +1,41 @@
 export type CheckStatus = "pass" | "warning" | "fail" | "unavailable";
 
+// Token-2022 extension entry (severity-classified)
+export interface TokenExtension {
+  type: string;
+  severity: "high" | "medium" | "low" | "info";
+  label: string;
+  value: string | null;
+  whyItMatters: string;
+}
+
+// Metadata from Metaplex PDA (SPL) or tokenMetadata extension (Token-2022)
+export interface TokenMetadata {
+  updateAuthority: string | null;
+  isMutable: boolean;
+  name: string | null;
+  symbol: string | null;
+  uri: string | null;
+  uriReachable: boolean | null; // null = not checked
+  source: "metaplex" | "token2022";
+}
+
+// Owner-level holder entry
+export interface HolderOwnerEntry {
+  owner: string;
+  percentage: number;
+  isProgram: boolean;
+}
+
+// Aggregated owner concentration from top-20 token accounts
+export interface HolderOwnerConcentration {
+  top5Share: number;
+  top10Share: number;
+  largestOwner: HolderOwnerEntry | null;
+  owners: HolderOwnerEntry[]; // top 10 by balance
+  note: string;
+}
+
 export type IdentityVerdict =
   | "verified"
   | "possible_impersonator"
@@ -57,6 +93,15 @@ export interface TokenScanResult {
 
   // Security checks
   checks: SecurityCheck[];
+
+  // Token-2022 extensions (empty array for SPL tokens)
+  extensions: TokenExtension[];
+
+  // Metadata from Metaplex or Token-2022 extension
+  tokenMetadata: TokenMetadata | null;
+
+  // Owner-level holder concentration (from top-20 token accounts)
+  holderOwners: HolderOwnerConcentration | null;
 
   // Scoring
   score: RiskScoreBreakdown;

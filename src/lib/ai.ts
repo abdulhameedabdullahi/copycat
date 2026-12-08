@@ -178,9 +178,12 @@ function getCategoryLabel(checkId: string): string {
   const map: Record<string, string> = {
     mint_authority: "Contract",
     freeze_authority: "Contract",
+    token2022_risk: "Contract",
+    metadata_mutability: "Contract",
     liquidity: "Liquidity",
     pool_age: "Liquidity",
     holder_concentration: "Holders",
+    holder_owners: "Holders",
     buy_sell_ratio: "Trading",
   };
   return map[checkId] ?? "Other";
