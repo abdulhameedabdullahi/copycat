@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders } from "@/lib/solana";
-import { getOnchainToken, getTokenSecurityInfo, getTokenPools } from "@/lib/coingecko";
+import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks } from "@/lib/security";
 import { computeScore } from "@/lib/scoring";
@@ -8,6 +8,8 @@ import { generateExplanations } from "@/lib/ai";
 import { cache } from "@/lib/cache";
 import { THRESHOLDS } from "@/config/thresholds";
 import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types";
+
+export const maxDuration = 30;
 
 export async function GET(req: NextRequest): Promise<NextResponse<ApiScanResponse | ApiErrorResponse>> {
   const mint = req.nextUrl.searchParams.get("mint")?.trim();
@@ -42,19 +44,22 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
   let identity = await checkIdentity(mint, name, symbol);
   identity = detectConflict(identity, name, symbol);
 
-  const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools });
+  // Filter out fake/inflated pools before any analysis
+  const topPools = getTopPools(pools);
+  const filteredPools: typeof pools = { data: topPools };
+
+  const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools: filteredPools });
   const score = computeScore(identity.verdict, checks);
 
-  // Market data — sum liquidity across all pools, use first pool for other metrics
-  const poolsData = pools?.data ?? [];
-  const totalLiquidityUsd = poolsData.length > 0
-    ? poolsData.reduce((sum, p) => {
+  // Market data — sum liquidity across top real pools; use highest-volume pool for metrics
+  const totalLiquidityUsd = topPools.length > 0
+    ? topPools.reduce((sum, p) => {
         const v = parseFloat(p.attributes?.reserve_in_usd ?? "0");
         return isNaN(v) ? sum : sum + v;
       }, 0)
     : null;
 
-  const pool = poolsData[0]?.attributes;
+  const pool = topPools[0]?.attributes;
   const volume24h = pool?.volume_usd?.h24 ? parseFloat(pool.volume_usd.h24) : null;
   const poolCreatedAt = pool?.pool_created_at ?? null;
   const poolAgeDays = poolCreatedAt

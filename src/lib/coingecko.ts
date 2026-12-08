@@ -122,3 +122,41 @@ export async function getTokenPools(mintAddress: string): Promise<PoolData | nul
     `${ONCHAIN_BASE}/networks/solana/tokens/${mintAddress}/pools`
   );
 }
+
+type PoolEntry = NonNullable<PoolData["data"]>[number];
+
+/**
+ * Filter out fake/inflated pools and return the top 3 by 24h volume.
+ *
+ * A pool is considered fake when:
+ *  - It is under 1 day old AND has > $500k reserve (suspicious new pool with no history)
+ *  - It has < 10 transactions in 24h AND reserve > $1M (basically no trading, inflated reserve)
+ */
+export function getTopPools(pools: PoolData | null): PoolEntry[] {
+  const all = pools?.data ?? [];
+  if (all.length === 0) return [];
+
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+
+  const real = all.filter((p) => {
+    const reserve = parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0;
+    const txns = p.attributes?.transactions?.h24;
+    const totalTxns = (txns?.buys ?? 0) + (txns?.sells ?? 0);
+    const createdAt = p.attributes?.pool_created_at;
+    const ageMs = createdAt ? now - new Date(createdAt).getTime() : Infinity;
+
+    if (ageMs < ONE_DAY_MS && reserve > 500_000) return false;
+    if (totalTxns < 10 && reserve > 1_000_000) return false;
+    return true;
+  });
+
+  // Sort by 24h volume descending
+  real.sort((a, b) => {
+    const va = parseFloat(a.attributes?.volume_usd?.h24 ?? "0") || 0;
+    const vb = parseFloat(b.attributes?.volume_usd?.h24 ?? "0") || 0;
+    return vb - va;
+  });
+
+  return real.slice(0, 3);
+}

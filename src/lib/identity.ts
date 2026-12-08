@@ -110,26 +110,12 @@ export async function checkIdentity(
   };
 }
 
-// Detect metadata conflicts (name/symbol from onchain vs. what the listing claims)
+// Address match is conclusive — name/symbol differences on-chain (e.g. "USD Coin" vs "USDC")
+// must never downgrade a verified token. Only use "conflicting" when the address does NOT match.
 export function detectConflict(
   identityResult: IdentityResult,
-  onchainName: string | null,
-  onchainSymbol: string | null
+  _onchainName: string | null,
+  _onchainSymbol: string | null
 ): IdentityResult {
-  if (!identityResult.listedCoin) return identityResult;
-  if (identityResult.verdict !== "verified") return identityResult;
-
-  const listed = identityResult.listedCoin;
-  const nameOk = !onchainName || normalize(onchainName) === normalize(listed.name);
-  const symbolOk = !onchainSymbol || normalize(onchainSymbol) === normalize(listed.symbol);
-
-  if (!nameOk || !symbolOk) {
-    return {
-      ...identityResult,
-      verdict: "conflicting",
-      verdictDetails: `The mint address matches the CoinGecko listing for ${listed.name}, but the token's on-chain metadata (name: "${onchainName}", symbol: "${onchainSymbol}") disagrees with the listing.`,
-    };
-  }
-
   return identityResult;
 }

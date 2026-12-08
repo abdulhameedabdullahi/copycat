@@ -6,18 +6,21 @@ import { cache } from "./cache";
 
 const MODEL = "gemini-flash-lite-latest";
 const AI_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 10_000;
 
 const SYSTEM_INSTRUCTIONS = `You are Copycat, a Solana token safety assistant.
 Write in plain English for a non-technical buyer.
 Rules:
 - Use only the data provided. Never invent facts.
-- For each flagged check, write one sentence that cites the raw value and says what it means practically for a buyer.
-  Good example: "The top 10 wallets hold 41% of the supply, so a few large holders could move the price significantly."
-  Bad example: "There is high holder concentration — proceed with caution."
+- For each flagged check, name the check and cite its raw value, then say what it means practically.
+  Good: "The top 10 wallets hold 41% of the supply, so a few large holders could move the price significantly."
+  Bad: "There is high holder concentration — proceed with caution."
+- For verified, well-known tokens (e.g. regulated stablecoins like USDC or USDT), active mint/freeze authority is normal and controlled by the issuer — explain this if relevant.
 - Do not state the numeric score or the risk label (Low/Caution/High) — the UI shows them.
 - Do not write "risk indicators, not proof of fraud" — the UI already shows that.
 - Do not write "proceed with caution" when the token looks safe.
+- Do not mention checks that were unavailable — if data could not be fetched, say nothing about it.
+- Do not write vague lines like "some data could not be verified" or "certain checks were unavailable".
 - Keep the total summary under 80 words.`;
 
 function getClient(): GoogleGenAI {
@@ -59,26 +62,19 @@ export async function generateExplanations(scan: TokenScanResult): Promise<AiRes
       ? flagged.map((c) => `• [${c.id}] ${c.label} (${c.status}): ${c.rawValue ?? "no data"}`).join("\n")
       : "(none)";
 
-    const unavailableText = unavailableChecks.length > 0
-      ? unavailableChecks.map((c) => `• [${c.id}] ${c.label}`).join("\n")
-      : "(none)";
-
     const isLowRisk = scan.score.label === "Low" || scan.score.label === "Not enough data";
 
-    const prompt = `Scan for Solana token "${scan.name ?? scan.mint}".
+    const prompt = `Scan for Solana token "${scan.name ?? scan.mint}" (${scan.symbol ?? "unknown symbol"}).
 Verdict: ${scan.verdict} — ${scan.verdictDetails}
 
 Flagged security checks (warning or fail):
 ${issuesText}
 
-Checks with no data available (could not be verified):
-${unavailableText}
-
 Respond in this exact JSON shape:
 {
   "summary": "<1–2 sentences of plain-English context for a buyer. Under 80 words. Do not mention the numeric score or Low/Caution/High label. Do not write 'risk indicators' or 'not proof of fraud'. Do not say checks 'passed' if they were listed as unavailable${isLowRisk ? ". Do not say 'proceed with caution'" : ""}.>",
   "checkExplanations": {
-    "<check_id>": "<one sentence citing the raw value>"
+    "<check_id>": "<one sentence that names the check and cites the raw value, e.g. 'Mint authority is active (${scan.name ?? "this token"}'s issuer controls minting).'>"
   }
 }
 Only include check IDs with status warning or fail in checkExplanations. If there are none, return an empty object for checkExplanations.`;

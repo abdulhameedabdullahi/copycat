@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 export const instant = false;
+export const maxDuration = 30;
 
 import type { Metadata } from "next";
 import { VerdictBadge } from "@/components/VerdictBadge";

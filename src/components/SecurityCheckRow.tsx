@@ -78,7 +78,9 @@ export function SecurityCheckRow({ check }: { check: SecurityCheck }) {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="type-label opacity-70">{cfg.label}</span>
+          {check.status !== "pass" && (
+            <span className="type-label opacity-70">{cfg.label}</span>
+          )}
           {hasExplanation && (
             <svg
               viewBox="0 0 24 24"

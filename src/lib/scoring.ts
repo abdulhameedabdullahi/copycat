@@ -76,9 +76,11 @@ export function computeScore(
     };
   }
 
-  // 2+ security checks unavailable → "Not enough data"
+  // "Not enough data" threshold: verified tokens tolerate more missing checks
+  // (e.g. USDC holder data unavailable via RPC is expected, not suspicious).
   const unavailable = checks.filter((c) => c.status === "unavailable");
-  if (unavailable.length >= 2) {
+  const nedThreshold = verdict === "verified" ? 3 : 2;
+  if (unavailable.length >= nedThreshold) {
     return {
       identityConfidence: identityScore,
       contractAuthorities: contract.score,
