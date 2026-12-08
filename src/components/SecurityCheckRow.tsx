@@ -54,17 +54,16 @@ const STATUS_CONFIG = {
 export function SecurityCheckRow({ check }: { check: SecurityCheck }) {
   const [expanded, setExpanded] = useState(false);
   const cfg = STATUS_CONFIG[check.status];
-  const hasExplanation = !!check.explanation;
+  const hasDetail = !!(check.explanation || check.evidence);
 
   return (
     <div className="rounded-[2px] border border-line bg-surface-raised overflow-hidden">
       <button
         className="w-full flex items-center gap-3 px-4 py-3 text-left"
-        onClick={() => hasExplanation && setExpanded((v) => !v)}
-        disabled={!hasExplanation}
-        aria-expanded={hasExplanation ? expanded : undefined}
+        onClick={() => hasDetail && setExpanded((v) => !v)}
+        disabled={!hasDetail}
+        aria-expanded={hasDetail ? expanded : undefined}
       >
-        {/* Name · value */}
         <span className={`shrink-0 ${cfg.badgeText}`}>{cfg.icon}</span>
         <span className="type-label text-ink flex-1 min-w-0 truncate">
           {check.label}
@@ -73,33 +72,42 @@ export function SecurityCheckRow({ check }: { check: SecurityCheck }) {
           )}
         </span>
 
-        {/* Status badge + chevron */}
         <div className="flex items-center gap-2 shrink-0">
           <span className={`inline-flex items-center gap-1 type-label px-2 py-0.5 rounded-[2px] ${cfg.badgeBg} ${cfg.badgeText} whitespace-nowrap`}>
             {cfg.icon}
             <span className="hidden sm:inline">{cfg.label}</span>
           </span>
-          {hasExplanation && (
-            <svg
-              viewBox="0 0 24 24"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="square"
-              className={`text-ink-muted transition-transform ${expanded ? "rotate-180" : ""}`}
-              aria-hidden="true"
-            >
+          {hasDetail && (
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square"
+              className={`text-ink-muted transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true">
               <polyline points="6 9 12 15 18 9" />
             </svg>
           )}
         </div>
       </button>
 
-      {expanded && check.explanation && (
-        <div className="px-4 pb-3 pt-0 type-body text-ink-muted border-t border-line leading-relaxed">
-          {check.explanation}
+      {expanded && (
+        <div className="px-4 pb-4 pt-2 border-t border-line space-y-3">
+          {check.explanation && (
+            <p className="type-body text-ink-muted leading-relaxed">{check.explanation}</p>
+          )}
+          {check.evidence && (
+            <div className="space-y-1">
+              {check.evidence.authorityAddress && (
+                <div className="type-small text-ink-muted">
+                  <span className="text-ink-muted opacity-60">Address </span>
+                  <span className="type-address break-all">{check.evidence.authorityAddress}</span>
+                </div>
+              )}
+              <div className="type-small text-ink-muted">
+                <span className="opacity-60">Source </span>{check.evidence.dataSource}
+              </div>
+              <div className="type-small text-ink-muted">
+                <span className="opacity-60">Observed </span>
+                {new Date(check.evidence.observedAt).toLocaleString()}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

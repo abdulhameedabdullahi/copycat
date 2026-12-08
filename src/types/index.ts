@@ -8,23 +8,32 @@ export type IdentityVerdict =
 
 export type RiskLabel = "Low" | "Caution" | "High" | "Not enough data";
 
+export interface CheckEvidence {
+  rawValue: string | null;
+  authorityAddress?: string;
+  dataSource: "CoinGecko" | "Solana RPC";
+  observedAt: string;
+}
+
 export interface SecurityCheck {
   id: string;
   label: string;
   status: CheckStatus;
   rawValue: string | null;
   explanation: string | null;
+  evidence: CheckEvidence | null;
 }
 
 export interface RiskScoreBreakdown {
-  identityConfidence: number;
   contractAuthorities: number;
   liquidityHealth: number;
   holderConcentration: number;
   tradingSignals: number;
   total: number;
   label: RiskLabel;
-  missingChecks: string[]; // populated when label === "Not enough data"
+  coverage: number;
+  scoringVersion: string;
+  missingChecks: string[];
 }
 
 export interface TokenScanResult {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders } from "@/lib/solana";
+import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders, classifyAccount } from "@/lib/solana";
 import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks } from "@/lib/security";
@@ -11,25 +11,10 @@ import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types
 
 export const maxDuration = 30;
 
-export async function GET(req: NextRequest): Promise<NextResponse<ApiScanResponse | ApiErrorResponse>> {
-  const mint = req.nextUrl.searchParams.get("mint")?.trim();
+// Deduplicate concurrent requests for the same mint
+const inFlight = new Map<string, Promise<TokenScanResult>>();
 
-  if (!mint) {
-    return NextResponse.json({ success: false, error: "Missing mint address" }, { status: 400 });
-  }
-
-  if (!isValidSolanaAddress(mint)) {
-    return NextResponse.json({ success: false, error: "Invalid Solana mint address" }, { status: 400 });
-  }
-
-  const noCache = req.nextUrl.searchParams.get("refresh") === "1";
-  const cacheKey = `scan:${mint}`;
-
-  if (!noCache) {
-    const cached = cache.get<TokenScanResult>(cacheKey);
-    if (cached) return NextResponse.json({ success: true, data: cached });
-  }
-
+async function buildScanResult(mint: string, noCache: boolean): Promise<TokenScanResult> {
   const [mintInfo, largestHolders, onchainToken, securityInfo, pools] = await Promise.all([
     getMintAccountInfo(mint),
     getLargestHolders(mint),
@@ -46,14 +31,12 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
   let identity = await checkIdentity(mint, name, symbol);
   identity = detectConflict(identity, name, symbol);
 
-  // Filter out fake/inflated pools before any analysis
   const topPools = getTopPools(pools);
   const filteredPools: typeof pools = { data: topPools };
 
   const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools: filteredPools });
   const score = computeScore(identity.verdict, checks);
 
-  // Market data — sum liquidity across top real pools; use highest-volume pool for metrics
   const totalLiquidityUsd = topPools.length > 0
     ? topPools.reduce((sum, p) => {
         const v = parseFloat(p.attributes?.reserve_in_usd ?? "0");
@@ -101,7 +84,84 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
     explanation: checkExplanations[c.id] ?? null,
   }));
 
-  cache.set(cacheKey, scanResult, THRESHOLDS.cache.scanResult);
+  cache.set(`scan:${mint}`, scanResult, THRESHOLDS.cache.scanResult);
+  return scanResult;
+}
 
-  return NextResponse.json({ success: true, data: scanResult });
+export async function GET(req: NextRequest): Promise<NextResponse<ApiScanResponse | ApiErrorResponse>> {
+  const mint = req.nextUrl.searchParams.get("mint")?.trim();
+
+  if (!mint) {
+    return NextResponse.json({ success: false, error: "Missing mint address" }, { status: 400 });
+  }
+
+  if (!isValidSolanaAddress(mint)) {
+    return NextResponse.json({ success: false, error: "Invalid Solana mint address" }, { status: 400 });
+  }
+
+  const noCache = req.nextUrl.searchParams.get("refresh") === "1";
+  const cacheKey = `scan:${mint}`;
+
+  if (!noCache) {
+    const cached = cache.get<TokenScanResult>(cacheKey);
+    if (cached) return NextResponse.json({ success: true, data: cached });
+  }
+
+  // Deduplicate: return existing in-flight promise if one is running for this mint
+  const existing = inFlight.get(mint);
+  if (existing) {
+    const data = await existing;
+    return NextResponse.json({ success: true, data });
+  }
+
+  // Edge case: classify the account before running the full scan
+  // Check if it's already in the coin list (fast path avoids extra RPC call in most cases)
+  // We only do the classification when mintInfo comes back null (non-mint account)
+  const promise = buildScanResult(mint, noCache);
+  inFlight.set(mint, promise);
+
+  try {
+    // Quick account-type check for addresses that are clearly not mints
+    const earlyMintInfo = await getMintAccountInfo(mint);
+    if (earlyMintInfo === null) {
+      const kind = await classifyAccount(mint);
+      if (kind.kind === "not-found") {
+        inFlight.delete(mint);
+        return NextResponse.json(
+          { success: false, error: "No account found at this address on Solana mainnet." },
+          { status: 404 }
+        );
+      }
+      if (kind.kind === "token-account") {
+        inFlight.delete(mint);
+        return NextResponse.json(
+          { success: false, error: "This looks like a token account (a wallet's holding), not a mint. Paste the mint address from the token's contract details." },
+          { status: 400 }
+        );
+      }
+      if (kind.kind === "wallet") {
+        inFlight.delete(mint);
+        return NextResponse.json(
+          { success: false, error: "This is a wallet address, not a token mint." },
+          { status: 400 }
+        );
+      }
+      if (kind.kind === "program") {
+        inFlight.delete(mint);
+        return NextResponse.json(
+          { success: false, error: "This is an on-chain program address, not a token mint." },
+          { status: 400 }
+        );
+      }
+      // kind === "unknown" — could still be a token with no on-chain data; let the scan proceed
+    }
+
+    const data = await promise;
+    return NextResponse.json({ success: true, data });
+  } catch (err) {
+    console.error("[Copycat/scan] Unhandled error:", err);
+    return NextResponse.json({ success: false, error: "Scan failed. Please try again." }, { status: 500 });
+  } finally {
+    inFlight.delete(mint);
+  }
 }

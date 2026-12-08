@@ -21,17 +21,21 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
   const isInsufficient = score.label === "Not enough data";
 
   const breakdown = [
-    { key: "identityConfidence", label: "Identity", value: score.identityConfidence, weight: THRESHOLDS.weights.identityConfidence },
     { key: "contractAuthorities", label: "Contract", value: score.contractAuthorities, weight: THRESHOLDS.weights.contractAuthorities },
-    { key: "liquidityHealth", label: "Liquidity", value: score.liquidityHealth, weight: THRESHOLDS.weights.liquidityHealth },
-    { key: "holderConcentration", label: "Holders", value: score.holderConcentration, weight: THRESHOLDS.weights.holderConcentration },
-    { key: "tradingSignals", label: "Trading", value: score.tradingSignals, weight: THRESHOLDS.weights.tradingSignals },
+    { key: "liquidityHealth",     label: "Liquidity", value: score.liquidityHealth,     weight: THRESHOLDS.weights.liquidityHealth },
+    { key: "holderConcentration", label: "Holders",   value: score.holderConcentration, weight: THRESHOLDS.weights.holderConcentration },
+    { key: "tradingSignals",      label: "Trading",   value: score.tradingSignals,      weight: THRESHOLDS.weights.tradingSignals },
   ];
 
   return (
     <div className="bg-surface-raised border border-line rounded-[6px] p-6">
       <div className="flex items-start justify-between mb-5">
-        <h2 className="type-heading text-ink">Risk score</h2>
+        <div>
+          <h2 className="type-heading text-ink">Security risk</h2>
+          <div className="type-small text-ink-muted mt-0.5">
+            Evidence coverage: {score.coverage}%
+          </div>
+        </div>
         <div className="text-right">
           {isInsufficient ? (
             <div className={`type-label ${cfg.textClass}`}>Not enough data</div>
@@ -47,16 +51,16 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
         </div>
       </div>
 
-      {/* Main bar — greyed out when data is insufficient */}
+      {/* Main bar */}
       <div className="h-2 bg-line rounded-full overflow-hidden mb-4">
         <div
           className={`h-full rounded-full transition-all ${isInsufficient ? "bg-unlisted opacity-40" : cfg.barClass}`}
-          style={{ width: isInsufficient ? "100%" : `${score.total}%` }}
+          style={{ width: isInsufficient ? `${score.coverage}%` : `${score.total}%` }}
         />
       </div>
 
       {/* Missing checks note */}
-      {isInsufficient && score.missingChecks.length > 0 && (
+      {score.missingChecks.length > 0 && (
         <p className="type-small text-ink-muted mb-4">
           No data for: {score.missingChecks.join(", ")}
         </p>
@@ -80,6 +84,10 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
           </div>
         ))}
       </div>
+
+      <p className="type-small text-ink-muted mt-4 opacity-50">
+        Scoring v{score.scoringVersion}
+      </p>
     </div>
   );
 }

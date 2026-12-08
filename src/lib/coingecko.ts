@@ -11,14 +11,36 @@ function headers() {
   };
 }
 
+const CG_TIMEOUT_MS = 8_000;
+
 async function cgFetch<T>(url: string): Promise<T | null> {
-  try {
-    const res = await fetch(url, { headers: headers() });
-    if (!res.ok) return null;
-    return res.json() as Promise<T>;
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CG_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { headers: headers(), signal: controller.signal });
+      clearTimeout(timer);
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt === 0) {
+          const retryAfter = res.headers.get("Retry-After");
+          const delay = retryAfter ? Math.min(parseInt(retryAfter) * 1000, 5_000) : 2_000;
+          await new Promise((r) => setTimeout(r, delay));
+          continue;
+        }
+        return null;
+      }
+      if (!res.ok) return null;
+      return res.json() as Promise<T>;
+    } catch {
+      clearTimeout(timer);
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1_000));
+        continue;
+      }
+      return null;
+    }
   }
+  return null;
 }
 
 // ── Coin list ────────────────────────────────────────────────────────────────

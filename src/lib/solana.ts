@@ -148,3 +148,53 @@ export function isValidSolanaAddress(address: string): boolean {
     return false;
   }
 }
+
+export type AccountKind =
+  | { kind: "not-found" }
+  | { kind: "mint" }
+  | { kind: "token-account"; detail: string }
+  | { kind: "program" }
+  | { kind: "wallet" }
+  | { kind: "unknown" };
+
+const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+const SYSTEM_PROGRAM = "11111111111111111111111111111111";
+const BPF_LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
+
+export async function classifyAccount(address: string): Promise<AccountKind> {
+  try {
+    const conn = getConnection();
+    const pubkey = new PublicKey(address);
+    const info = await conn.getParsedAccountInfo(pubkey);
+
+    if (!info.value) return { kind: "not-found" };
+
+    const owner = info.value.owner.toBase58();
+    const data = info.value.data;
+
+    // Parsed SPL token or token-2022 account
+    if (typeof data === "object" && "parsed" in data) {
+      const parsed = data as unknown as { program: string; parsed: { type: string } };
+      if (parsed.parsed?.type === "mint") return { kind: "mint" };
+      if (parsed.parsed?.type === "account") {
+        return { kind: "token-account", detail: `owned by ${owner.slice(0, 8)}…` };
+      }
+    }
+
+    // Native program accounts
+    if (address === SYSTEM_PROGRAM) return { kind: "program" };
+    if (owner === BPF_LOADER || owner === "BPFLoader2111111111111111111111111111111111") return { kind: "program" };
+    if (owner === TOKEN_PROGRAM || owner === TOKEN_2022_PROGRAM) return { kind: "token-account", detail: `owned by ${owner.slice(0, 8)}…` };
+
+    // Wallet = owned by system program, non-executable
+    if (owner === SYSTEM_PROGRAM && !info.value.executable) return { kind: "wallet" };
+
+    // Executable = on-chain program
+    if (info.value.executable) return { kind: "program" };
+
+    return { kind: "unknown" };
+  } catch {
+    return { kind: "unknown" };
+  }
+}
