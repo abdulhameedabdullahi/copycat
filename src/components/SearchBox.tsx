@@ -25,19 +25,19 @@ export function SearchBox() {
 
   return (
     <form onSubmit={handleSubmit} className="w-full">
-      <div className="flex gap-2">
+      <div className="flex flex-col sm:flex-row gap-2">
         <input
           type="text"
           value={value}
           onChange={(e) => { setValue(e.target.value); setError(""); }}
           placeholder="Paste a Solana mint address…"
-          className="flex-1 type-address text-ink bg-surface-raised border border-line rounded-[2px] px-4 py-3 placeholder:text-ink-muted focus:outline-none focus:border-lime transition-colors"
+          className="flex-1 type-address text-ink bg-surface-raised border border-line rounded-[2px] px-4 py-3 placeholder:text-ink-muted focus:outline-none focus:border-lime transition-colors min-w-0"
           spellCheck={false}
           autoComplete="off"
         />
         <button
           type="submit"
-          className="type-body font-semibold text-on-lime bg-lime rounded-[6px] px-6 py-3 hover:opacity-90 transition-opacity whitespace-nowrap"
+          className="type-body font-semibold text-on-lime bg-lime rounded-[6px] px-6 py-3 hover:opacity-90 transition-opacity sm:whitespace-nowrap"
         >
           Scan
         </button>

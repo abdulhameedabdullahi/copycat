@@ -66,7 +66,7 @@ export function SecurityCheckRow({ check }: { check: SecurityCheck }) {
       >
         {/* Name · value */}
         <span className={`shrink-0 ${cfg.badgeText}`}>{cfg.icon}</span>
-        <span className="type-label text-ink flex-1 min-w-0">
+        <span className="type-label text-ink flex-1 min-w-0 truncate">
           {check.label}
           {check.rawValue && (
             <span className="font-normal text-ink-muted"> · {check.rawValue}</span>
@@ -75,9 +75,9 @@ export function SecurityCheckRow({ check }: { check: SecurityCheck }) {
 
         {/* Status badge + chevron */}
         <div className="flex items-center gap-2 shrink-0">
-          <span className={`inline-flex items-center gap-1 type-label px-2 py-0.5 rounded-[2px] ${cfg.badgeBg} ${cfg.badgeText}`}>
+          <span className={`inline-flex items-center gap-1 type-label px-2 py-0.5 rounded-[2px] ${cfg.badgeBg} ${cfg.badgeText} whitespace-nowrap`}>
             {cfg.icon}
-            {cfg.label}
+            <span className="hidden sm:inline">{cfg.label}</span>
           </span>
           {hasExplanation && (
             <svg

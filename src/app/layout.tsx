@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -12,6 +12,12 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#1C1D1A",
+};
+
 export const metadata: Metadata = {
   title: "Copycat — Real token or copycat?",
   description:
@@ -20,6 +26,10 @@ export const metadata: Metadata = {
     title: "Copycat — Real token or copycat?",
     description: "Catch fake Solana tokens before you buy.",
     type: "website",
+  },
+  icons: {
+    icon: "/icon.svg",
+    apple: "/copycat-app-icon.svg",
   },
 };
 

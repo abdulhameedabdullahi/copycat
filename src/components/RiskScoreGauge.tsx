@@ -66,15 +66,16 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
       <div className="space-y-2">
         {breakdown.map((cat) => (
           <div key={cat.key} className="flex items-center gap-3">
-            <span className="type-small text-ink-muted w-20 shrink-0">{cat.label}</span>
+            <span className="type-small text-ink-muted w-16 shrink-0">{cat.label}</span>
             <div className="flex-1 h-1 bg-line rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full ${categoryBarClass(cat.value)}`}
                 style={{ width: `${cat.value}%` }}
               />
             </div>
-            <span className="type-small text-ink-muted shrink-0 w-32 text-right">
-              {cat.value}/100 · {cat.weight}%
+            <span className="type-small text-ink-muted shrink-0 text-right w-10 sm:w-28">
+              <span className="sm:hidden">{cat.value}</span>
+              <span className="hidden sm:inline">{cat.value}/100 · {cat.weight}%</span>
             </span>
           </div>
         ))}

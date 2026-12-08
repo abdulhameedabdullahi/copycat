@@ -54,7 +54,7 @@ export default async function ScanPage({ params, searchParams }: Props) {
   const passes = scan.checks.filter((c) => c.status === "pass");
 
   return (
-    <main className="min-h-screen bg-surface py-8 px-4">
+    <main className="min-h-screen bg-surface py-6 px-3 sm:py-8 sm:px-4">
       <div className="max-w-2xl mx-auto space-y-4">
 
         {/* Nav row */}
