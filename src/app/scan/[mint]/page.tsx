@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+
+export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { VerdictBadge } from "@/components/VerdictBadge";
 import { RiskScoreGauge } from "@/components/RiskScoreGauge";
