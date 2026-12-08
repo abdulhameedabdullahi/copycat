@@ -209,17 +209,34 @@ export default async function ScanPage({ params, searchParams }: Props) {
                 </div>
               </div>
             )}
-            <div className="space-y-1.5">
-              {scan.holderOwners.owners.map((o, i) => (
-                <div key={o.owner} className="flex items-center gap-2">
-                  <span className="type-small text-ink-muted w-5 shrink-0">{i + 1}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="type-address text-ink-muted truncate text-xs">{o.owner}</div>
+            {scan.holderOwners.owners.length > 0 && (
+              <div className="space-y-1.5 mb-4">
+                <div className="type-label text-ink-muted mb-2">Wallet owners</div>
+                {scan.holderOwners.owners.map((o, i) => (
+                  <div key={o.owner} className="flex items-center gap-2">
+                    <span className="type-small text-ink-muted w-5 shrink-0">{i + 1}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="type-address text-ink-muted truncate text-xs">{o.owner}</div>
+                    </div>
+                    <span className="type-small text-ink shrink-0 w-14 text-right">{o.percentage.toFixed(1)}%</span>
                   </div>
-                  <span className="type-small text-ink shrink-0 w-14 text-right">{o.percentage.toFixed(1)}%</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
+            {scan.holderOwners.programVaults.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="type-label text-ink-muted mb-2">Pools and program vaults</div>
+                {scan.holderOwners.programVaults.map((o) => (
+                  <div key={o.owner} className="flex items-center gap-2">
+                    <span className="type-small text-ink-muted w-5 shrink-0">—</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="type-address text-ink-muted truncate text-xs">{o.owner}</div>
+                    </div>
+                    <span className="type-small text-ink shrink-0 w-14 text-right">{o.percentage.toFixed(1)}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

@@ -32,7 +32,8 @@ export interface HolderOwnerConcentration {
   top5Share: number;
   top10Share: number;
   largestOwner: HolderOwnerEntry | null;
-  owners: HolderOwnerEntry[]; // top 10 by balance
+  owners: HolderOwnerEntry[];        // top 10 wallet owners (excluding PDAs and DEX programs)
+  programVaults: HolderOwnerEntry[]; // PDAs and known DEX programs (pools, bonding curves)
   note: string;
 }
 

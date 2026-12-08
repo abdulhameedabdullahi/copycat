@@ -1,5 +1,5 @@
 import { THRESHOLDS } from "@/config/thresholds";
-import type { SecurityCheck, CheckStatus, CheckEvidence, TokenExtension, TokenMetadata, HolderOwnerConcentration } from "@/types";
+import type { SecurityCheck, CheckStatus, CheckEvidence, TokenExtension, TokenMetadata, HolderOwnerConcentration, IdentityVerdict } from "@/types";
 import type { TokenSecurityInfo, PoolData } from "./coingecko";
 import type { MintAccountInfo, LargestHolder, RawToken2022Extension } from "./solana";
 
@@ -20,6 +20,7 @@ export interface SecurityInputs {
   pools: PoolData | null;
   tokenMetadata: TokenMetadata | null;
   holderOwners: HolderOwnerConcentration | null;
+  verdict: IdentityVerdict;
 }
 
 function resolveAuthority(
@@ -73,12 +74,19 @@ export function parseToken2022Extensions(rawExts: RawToken2022Extension[]): Toke
           value: (ext.state.delegate as string) || null,
           whyItMatters: "A fixed address can transfer or burn tokens from any holder's wallet without approval.",
         };
-      case "transferHook":
+      case "transferHook": {
+        const programId = (ext.state.programId as string | undefined) ?? "";
+        const active = programId.length > 0;
         return {
-          type: "transferHook", severity: "medium", label: "Transfer hook",
-          value: (ext.state.programId as string) || null,
-          whyItMatters: "A custom program runs on every transfer — it could block or modify transactions.",
+          type: "transferHook",
+          severity: active ? "medium" : "info",
+          label: active ? "Transfer hook" : "Transfer hook (inactive)",
+          value: active ? programId : null,
+          whyItMatters: active
+            ? "A custom program runs on every transfer — it could block or modify transactions."
+            : "The transfer hook extension is configured but no hook program is set, so it has no effect.",
         };
+      }
       case "transferFeeConfig": {
         const bps = (ext.state.transferFeeBasisPoints as number) ?? 0;
         const pct = (bps / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
@@ -288,10 +296,11 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
       observedAt,
     }));
   } else {
-    // Mutable: check URI reachability to escalate severity
-    const uriProblem = md.uriReachable === false;
-    const rawVal = uriProblem ? "Mutable + URI unreachable" : "Mutable";
-    const status: CheckStatus = uriProblem ? "fail" : "warning";
+    // URI unreachable is informational (appended to rawValue) — never escalates status
+    const uriNote = md.uriReachable === false ? " + URI unreachable" : "";
+    const rawVal = `Mutable${uriNote}`;
+    // Verified: mutable is expected (pass); others: worth flagging (warning)
+    const status: CheckStatus = inputs.verdict === "verified" ? "pass" : "warning";
     checks.push(check("metadata_mutability", "Metadata", status, rawVal, {
       rawValue: rawVal,
       authorityAddress: md.updateAuthority ?? undefined,
@@ -402,8 +411,10 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
       dataSource: "Solana RPC",
       observedAt,
     };
+    // Cap at warning for verified tokens — large holders may be team/treasury/exchange wallets
+    const maxStatus = inputs.verdict === "verified" ? "warning" : "fail";
     if (pct > 50) {
-      checks.push(check("holder_owners", "Top owner concentration", "fail", label, ev));
+      checks.push(check("holder_owners", "Top owner concentration", maxStatus, label, ev));
     } else if (pct > 25) {
       checks.push(check("holder_owners", "Top owner concentration", "warning", label, ev));
     } else {

@@ -129,7 +129,7 @@ function readFixedString(buf: Buffer, offset: number, maxLen: number): [string, 
   return [str, offset + 4 + maxLen];
 }
 
-function isSafeMetadataUri(uri: string): boolean {
+function isSafeHttpsUri(uri: string): boolean {
   if (!uri.startsWith("https://")) return false;
   try {
     const url = new URL(uri);
@@ -142,17 +142,43 @@ function isSafeMetadataUri(uri: string): boolean {
   }
 }
 
-async function checkUriReachable(uri: string): Promise<boolean> {
-  if (!isSafeMetadataUri(uri)) return false;
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3_000);
-    const res = await fetch(uri, { signal: ctrl.signal, method: "HEAD" });
-    clearTimeout(timer);
-    return res.ok;
-  } catch {
-    return false;
+function normalizeMetadataUri(raw: string): string | null {
+  if (raw.startsWith("https://")) return raw;
+  if (raw.startsWith("ipfs://")) {
+    const hash = raw.slice(7);
+    return `https://ipfs.io/ipfs/${hash}`;
   }
+  if (raw.startsWith("ar://")) {
+    const hash = raw.slice(5);
+    return `https://arweave.net/${hash}`;
+  }
+  return null;
+}
+
+async function checkUriReachable(rawUri: string): Promise<boolean> {
+  let current = normalizeMetadataUri(rawUri);
+  if (!current || !isSafeHttpsUri(current)) return false;
+
+  for (let hop = 0; hop < 3; hop++) {
+    if (!isSafeHttpsUri(current)) return false;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5_000);
+      const res: Response = await fetch(current, { signal: ctrl.signal, method: "HEAD", redirect: "manual" });
+      clearTimeout(timer);
+      if (res.ok) return true;
+      if (res.status >= 300 && res.status < 400) {
+        const loc: string | null = res.headers.get("location");
+        if (!loc) return false;
+        try { current = new URL(loc, current).href; } catch { return false; }
+        continue;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export async function getMetaplexMetadata(mintAddress: string): Promise<TokenMetadata | null> {
@@ -229,6 +255,7 @@ export async function getMetaplexMetadata(mintAddress: string): Promise<TokenMet
 
 const BURN_ADDRESS = "1nc1nerator11111111111111111111111111111111";
 
+// On-curve DEX programs whose vaults we exclude from the wallet-owner list
 const KNOWN_DEX_PROGRAMS = new Set([
   "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8", // Raydium AMM v4
   "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK", // Raydium CLMM
@@ -240,7 +267,16 @@ const KNOWN_DEX_PROGRAMS = new Set([
   "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EkSX2zQS", // Meteora dynamic AMM
   "MERLuDFBMmsHnsBPZw2sDQZHvXFMwp8EdjudcU2pgJto",  // Mercurial
   "srmqPvymJeFKQ4zGQed1GFppgkRHL9kaELCbyksJtPX",   // Serum DEX v3
+  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",   // pump.fun bonding curve program
 ]);
+
+function isOwnerPDA(owner: string): boolean {
+  try {
+    return !PublicKey.isOnCurve(new PublicKey(owner).toBytes());
+  } catch {
+    return false;
+  }
+}
 
 interface ParsedTokenAccountInfo {
   program: string;
@@ -264,22 +300,32 @@ export async function getHolderOwners(
   const conn = getConnection();
   const pubkeys = holders.map((h) => new PublicKey(h.address));
 
-  // One batch RPC call for all 20 accounts instead of 20 individual requests
+  // One batch RPC call; retry once after 1s on failure (rate-limit resilience)
   let accountInfos: unknown[];
-  try {
-    const res = await conn.getMultipleParsedAccounts(pubkeys);
-    accountInfos = res.value as unknown[];
-  } catch (err) {
-    console.error("[Copycat/Solana] getHolderOwners batch fetch failed:", err);
-    return null;
+  let fetchOk = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await conn.getMultipleParsedAccounts(pubkeys);
+      accountInfos = res.value as unknown[];
+      fetchOk = true;
+      break;
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1_000));
+      } else {
+        console.error("[Copycat/Solana] getHolderOwners batch fetch failed:", err);
+      }
+    }
   }
+  if (!fetchOk) return null;
 
-  // Group balances by owner
-  const ownerMap = new Map<string, bigint>();
+  // Group balances: wallet owners vs. program-controlled (PDAs + known DEX programs)
+  const walletMap = new Map<string, bigint>();
+  const programMap = new Map<string, bigint>();
 
   for (let i = 0; i < holders.length; i++) {
     const holder = holders[i];
-    const info = accountInfos[i] as { data?: unknown } | null | undefined;
+    const info = accountInfos![i] as { data?: unknown } | null | undefined;
     if (!info) continue;
 
     const data = info.data;
@@ -292,24 +338,29 @@ export async function getHolderOwners(
     if (!owner) continue;
 
     if (owner === BURN_ADDRESS || holder.address === BURN_ADDRESS) continue;
-    if (KNOWN_DEX_PROGRAMS.has(owner)) continue;
 
     let amount: bigint;
     try { amount = BigInt(holder.amount); } catch { continue; }
     if (amount === BigInt(0)) continue;
 
-    ownerMap.set(owner, (ownerMap.get(owner) ?? BigInt(0)) + amount);
+    // PDAs (off-curve) and known DEX programs → program-controlled vaults
+    if (isOwnerPDA(owner) || KNOWN_DEX_PROGRAMS.has(owner)) {
+      programMap.set(owner, (programMap.get(owner) ?? BigInt(0)) + amount);
+    } else {
+      walletMap.set(owner, (walletMap.get(owner) ?? BigInt(0)) + amount);
+    }
   }
 
-  if (ownerMap.size === 0) return null;
+  const pct = (amount: bigint) =>
+    Math.round((Number((amount * BigInt(10000)) / totalSupply)) / 100 * 10) / 10;
 
-  const sorted = Array.from(ownerMap.entries())
+  const sorted = Array.from(walletMap.entries())
     .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
-    .map(([owner, amount]) => ({
-      owner,
-      percentage: Math.round((Number((amount * BigInt(10000)) / totalSupply)) / 100 * 10) / 10,
-      isProgram: false,
-    }));
+    .map(([owner, amount]) => ({ owner, percentage: pct(amount), isProgram: false }));
+
+  const programVaults = Array.from(programMap.entries())
+    .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+    .map(([owner, amount]) => ({ owner, percentage: pct(amount), isProgram: true }));
 
   const top5Share = Math.round(sorted.slice(0, 5).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
   const top10Share = Math.round(sorted.slice(0, 10).reduce((s, o) => s + o.percentage, 0) * 10) / 10;
@@ -319,6 +370,7 @@ export async function getHolderOwners(
     top10Share,
     largestOwner: sorted[0] ?? null,
     owners: sorted.slice(0, 10),
+    programVaults,
     note: "Based on the 20 largest token accounts",
   };
 }
