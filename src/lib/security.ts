@@ -13,62 +13,95 @@ function check(
 }
 
 export interface SecurityInputs {
-  // From Solana RPC (primary) or CoinGecko info (fallback)
   mintInfo: MintAccountInfo | null;
   largestHolders: LargestHolder[];
-  // From CoinGecko
   securityInfo: TokenSecurityInfo | null;
   pools: PoolData | null;
 }
 
+// Resolve authority value with Solana RPC as source of truth.
+// CoinGecko can return strings like "no", "unknown", or an address.
+function resolveAuthority(
+  rpcValue: string | null | undefined, // from MintAccountInfo (null = revoked)
+  rpcDataAvailable: boolean,
+  cgValue: string | null | undefined,  // from CoinGecko
+): "revoked" | "active" | "unavailable" {
+  if (rpcDataAvailable) {
+    // Solana RPC had data: null means revoked, string means active
+    return rpcValue === null ? "revoked" : "active";
+  }
+  // Fall back to CoinGecko interpretation
+  if (cgValue === undefined || cgValue === "unknown") return "unavailable";
+  if (!cgValue || cgValue === "null" || cgValue === "no" || cgValue === "none") return "revoked";
+  return "active";
+}
+
+// Interpret CoinGecko's is_honeypot field which can be boolean or string.
+function resolveHoneypot(
+  raw: boolean | string | null | undefined
+): "pass" | "fail" | "unavailable" {
+  if (raw === false || raw === "no") return "pass";
+  if (raw === true || raw === "yes") return "fail";
+  return "unavailable"; // null, undefined, "unknown", or anything else
+}
+
 export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
   const checks: SecurityCheck[] = [];
+  const hasRpcData = inputs.mintInfo !== null;
 
   // ── Mint authority ─────────────────────────────────────────────────────────
-  const mintAuthority =
-    inputs.mintInfo?.mintAuthority ??
-    inputs.securityInfo?.data?.attributes?.mint_authority;
-
-  if (mintAuthority === undefined) {
+  const mintState = resolveAuthority(
+    inputs.mintInfo?.mintAuthority,
+    hasRpcData,
+    inputs.securityInfo?.data?.attributes?.mint_authority
+  );
+  if (mintState === "unavailable") {
     checks.push(check("mint_authority", "Mint authority", "unavailable", null));
-  } else if (mintAuthority === null || mintAuthority === "null") {
+  } else if (mintState === "revoked") {
     checks.push(check("mint_authority", "Mint authority", "pass", "Revoked"));
   } else {
-    checks.push(
-      check("mint_authority", "Mint authority", "warning", `Active: ${mintAuthority.slice(0, 8)}…`)
-    );
+    const addr = inputs.mintInfo?.mintAuthority ??
+      inputs.securityInfo?.data?.attributes?.mint_authority ?? "";
+    checks.push(check("mint_authority", "Mint authority", "warning", `Active: ${String(addr).slice(0, 8)}…`));
   }
 
   // ── Freeze authority ───────────────────────────────────────────────────────
-  const freezeAuthority =
-    inputs.mintInfo?.freezeAuthority ??
-    inputs.securityInfo?.data?.attributes?.freeze_authority;
-
-  if (freezeAuthority === undefined) {
+  const freezeState = resolveAuthority(
+    inputs.mintInfo?.freezeAuthority,
+    hasRpcData,
+    inputs.securityInfo?.data?.attributes?.freeze_authority
+  );
+  if (freezeState === "unavailable") {
     checks.push(check("freeze_authority", "Freeze authority", "unavailable", null));
-  } else if (freezeAuthority === null || freezeAuthority === "null") {
+  } else if (freezeState === "revoked") {
     checks.push(check("freeze_authority", "Freeze authority", "pass", "Revoked"));
   } else {
-    checks.push(
-      check("freeze_authority", "Freeze authority", "warning", `Active: ${freezeAuthority.slice(0, 8)}…`)
-    );
+    const addr = inputs.mintInfo?.freezeAuthority ??
+      inputs.securityInfo?.data?.attributes?.freeze_authority ?? "";
+    checks.push(check("freeze_authority", "Freeze authority", "warning", `Active: ${String(addr).slice(0, 8)}…`));
   }
 
-  // ── Liquidity ──────────────────────────────────────────────────────────────
-  const pool = inputs.pools?.data?.[0]?.attributes;
-  const liquidityUsd = pool?.reserve_in_usd ? parseFloat(pool.reserve_in_usd) : null;
-
-  if (liquidityUsd === null) {
+  // ── Liquidity (sum across all pools) ──────────────────────────────────────
+  const poolsData = inputs.pools?.data ?? [];
+  if (poolsData.length === 0) {
     checks.push(check("liquidity", "Pool liquidity", "unavailable", null));
-  } else if (liquidityUsd >= THRESHOLDS.liquidity.healthy) {
-    checks.push(check("liquidity", "Pool liquidity", "pass", `$${liquidityUsd.toLocaleString()}`));
-  } else if (liquidityUsd >= THRESHOLDS.liquidity.low) {
-    checks.push(check("liquidity", "Pool liquidity", "warning", `$${liquidityUsd.toLocaleString()}`));
   } else {
-    checks.push(check("liquidity", "Pool liquidity", "fail", `$${liquidityUsd.toLocaleString()}`));
+    const totalLiquidity = poolsData.reduce((sum, p) => {
+      const v = parseFloat(p.attributes?.reserve_in_usd ?? "0");
+      return isNaN(v) ? sum : sum + v;
+    }, 0);
+    const label = `$${Math.round(totalLiquidity).toLocaleString()}`;
+    if (totalLiquidity >= THRESHOLDS.liquidity.healthy) {
+      checks.push(check("liquidity", "Pool liquidity", "pass", label));
+    } else if (totalLiquidity >= THRESHOLDS.liquidity.low) {
+      checks.push(check("liquidity", "Pool liquidity", "warning", label));
+    } else {
+      checks.push(check("liquidity", "Pool liquidity", "fail", label));
+    }
   }
 
-  // ── Pool age ───────────────────────────────────────────────────────────────
+  // ── Pool age (oldest = main pool) ─────────────────────────────────────────
+  const pool = poolsData[0]?.attributes;
   const poolCreatedAt = pool?.pool_created_at ? new Date(pool.pool_created_at) : null;
   const poolAgeDays = poolCreatedAt
     ? Math.floor((Date.now() - poolCreatedAt.getTime()) / (1000 * 60 * 60 * 24))
@@ -85,7 +118,6 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
   }
 
   // ── Top holder concentration ───────────────────────────────────────────────
-  // Prefer CoinGecko info holders, fall back to RPC largest accounts
   const cgHolders = inputs.securityInfo?.data?.attributes?.top_holders;
   let top10Share: number | null = null;
 
@@ -114,17 +146,17 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
   }
 
   // ── Honeypot / sell restriction ────────────────────────────────────────────
-  const isHoneypot = inputs.securityInfo?.data?.attributes?.is_honeypot;
-
-  if (isHoneypot === null || isHoneypot === undefined) {
+  const honeypotStatus = resolveHoneypot(inputs.securityInfo?.data?.attributes?.is_honeypot);
+  if (honeypotStatus === "unavailable") {
     checks.push(check("honeypot", "Sell restriction / honeypot", "unavailable", null));
-  } else if (isHoneypot === false) {
+  } else if (honeypotStatus === "pass") {
     checks.push(check("honeypot", "Sell restriction / honeypot", "pass", "None detected"));
   } else {
     checks.push(check("honeypot", "Sell restriction / honeypot", "fail", "Detected"));
   }
 
   // ── Buy/sell imbalance ─────────────────────────────────────────────────────
+  // Warn only when one side is more than 2× the other.
   const txns = pool?.transactions?.h24;
   const buys = txns?.buys ?? null;
   const sells = txns?.sells ?? null;
@@ -132,13 +164,14 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
   if (buys === null || sells === null) {
     checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "unavailable", null));
   } else {
-    const total = buys + sells;
-    const sellRatio = total > 0 ? sells / total : 0;
     const rawLabel = `${buys} buys / ${sells} sells`;
+    const minSide = Math.min(buys, sells);
+    const maxSide = Math.max(buys, sells);
+    const ratio = minSide > 0 ? maxSide / minSide : (maxSide > 0 ? Infinity : 1);
 
-    if (sellRatio <= THRESHOLDS.buySellRatio.balanced) {
+    if (ratio <= THRESHOLDS.buySellRatio.balanced) {
       checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "pass", rawLabel));
-    } else if (sellRatio <= THRESHOLDS.buySellRatio.imbalanced) {
+    } else if (ratio < THRESHOLDS.buySellRatio.imbalanced) {
       checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "warning", rawLabel));
     } else {
       checks.push(check("buy_sell_ratio", "Buy/sell imbalance (24h)", "fail", rawLabel));

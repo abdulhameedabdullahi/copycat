@@ -90,7 +90,8 @@ export interface TokenSecurityInfo {
       mint_authority?: string | null;
       freeze_authority?: string | null;
       top_holders?: Array<{ percentage: number }>;
-      is_honeypot?: boolean | null;
+      // CoinGecko may return boolean or string ("yes" / "no" / "unknown")
+      is_honeypot?: boolean | string | null;
     };
   };
 }

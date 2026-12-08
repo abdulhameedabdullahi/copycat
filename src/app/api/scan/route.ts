@@ -20,14 +20,12 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
     return NextResponse.json({ success: false, error: "Invalid Solana mint address" }, { status: 400 });
   }
 
-  // Return cached result if fresh
   const cacheKey = `scan:${mint}`;
   const cached = cache.get<TokenScanResult>(cacheKey);
   if (cached) {
     return NextResponse.json({ success: true, data: cached });
   }
 
-  // Fetch all data sources in parallel
   const [mintInfo, largestHolders, onchainToken, securityInfo, pools] = await Promise.all([
     getMintAccountInfo(mint),
     getLargestHolders(mint),
@@ -41,19 +39,22 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
   const symbol = attrs?.symbol ?? null;
   const logoUrl = attrs?.image_url ?? null;
 
-  // Identity
   let identity = await checkIdentity(mint, name, symbol);
   identity = detectConflict(identity, name, symbol);
 
-  // Security checks
   const checks = runSecurityChecks({ mintInfo, largestHolders, securityInfo, pools });
-
-  // Scoring
   const score = computeScore(identity.verdict, checks);
 
-  // Market data
-  const pool = pools?.data?.[0]?.attributes;
-  const liquidityUsd = pool?.reserve_in_usd ? parseFloat(pool.reserve_in_usd) : null;
+  // Market data — sum liquidity across all pools, use first pool for other metrics
+  const poolsData = pools?.data ?? [];
+  const totalLiquidityUsd = poolsData.length > 0
+    ? poolsData.reduce((sum, p) => {
+        const v = parseFloat(p.attributes?.reserve_in_usd ?? "0");
+        return isNaN(v) ? sum : sum + v;
+      }, 0)
+    : null;
+
+  const pool = poolsData[0]?.attributes;
   const volume24h = pool?.volume_usd?.h24 ? parseFloat(pool.volume_usd.h24) : null;
   const poolCreatedAt = pool?.pool_created_at ?? null;
   const poolAgeDays = poolCreatedAt
@@ -79,14 +80,13 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiScanRespons
     aiSummary: null,
     marketData: {
       priceUsd: attrs?.price_usd ? parseFloat(attrs.price_usd) : null,
-      liquidityUsd,
+      liquidityUsd: totalLiquidityUsd && totalLiquidityUsd > 0 ? totalLiquidityUsd : null,
       volume24h,
       poolAge: poolAgeDays !== null ? `${poolAgeDays} days` : null,
       buySellRatio,
     },
   };
 
-  // AI explanations (non-blocking — if it fails, scan still returns)
   const { summary, checkExplanations } = await generateExplanations(scanResult);
   scanResult.aiSummary = summary;
   scanResult.checks = scanResult.checks.map((c) => ({

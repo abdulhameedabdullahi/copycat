@@ -5,6 +5,7 @@ import { RiskScoreGauge } from "@/components/RiskScoreGauge";
 import { SecurityCheckRow } from "@/components/SecurityCheckRow";
 import { AiSummary } from "@/components/AiSummary";
 import type { TokenScanResult, ApiScanResponse, ApiErrorResponse } from "@/types";
+import { formatUsd } from "@/lib/format";
 
 interface Props {
   params: Promise<{ mint: string }>;
@@ -125,9 +126,9 @@ export default async function ScanPage({ params }: Props) {
           {/* Market data */}
           <div className="mt-5 pt-5 border-t border-line grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
-              { label: "Price", value: scan.marketData.priceUsd ? `$${scan.marketData.priceUsd.toFixed(6)}` : null },
-              { label: "Liquidity", value: scan.marketData.liquidityUsd ? `$${scan.marketData.liquidityUsd.toLocaleString()}` : null },
-              { label: "24h volume", value: scan.marketData.volume24h ? `$${scan.marketData.volume24h.toLocaleString()}` : null },
+              { label: "Price", value: scan.marketData.priceUsd ? formatUsd(scan.marketData.priceUsd) : null },
+              { label: "Liquidity", value: scan.marketData.liquidityUsd ? formatUsd(scan.marketData.liquidityUsd) : null },
+              { label: "24h volume", value: scan.marketData.volume24h ? formatUsd(scan.marketData.volume24h) : null },
               { label: "Pool age", value: scan.marketData.poolAge },
             ].map((item) => (
               <div key={item.label}>

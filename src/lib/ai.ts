@@ -3,7 +3,10 @@ import type { TokenScanResult, SecurityCheck } from "@/types";
 
 function getClient() {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  if (!key) {
+    console.error("[Copycat] GEMINI_API_KEY is not set — AI summaries disabled.");
+    throw new Error("GEMINI_API_KEY is not set");
+  }
   return new GoogleGenerativeAI(key);
 }
 
@@ -33,7 +36,6 @@ export async function generateExplanations(scan: TokenScanResult): Promise<{
       systemInstruction: SYSTEM_INSTRUCTIONS,
     });
 
-    // Build a focused prompt from scan data only
     const scanSummary = {
       verdict: scan.verdict,
       verdictDetails: scan.verdictDetails,
@@ -64,7 +66,6 @@ Only include check IDs that are "warning" or "fail" status. Do not include "pass
     const result = await model.generateContent(prompt);
     const text = result.response.text().trim();
 
-    // Strip markdown code fences if present
     const json = text.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/, "");
     const parsed = JSON.parse(json) as {
       summary: string;
@@ -72,7 +73,8 @@ Only include check IDs that are "warning" or "fail" status. Do not include "pass
     };
 
     return parsed;
-  } catch {
+  } catch (err) {
+    console.error("[Copycat] Gemini error:", err);
     return failback;
   }
 }

@@ -58,8 +58,9 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
                 style={{ width: `${cat.value}%` }}
               />
             </div>
-            <span className="type-figure text-ink-muted w-8 text-right">{cat.value}</span>
-            <span className="type-small text-ink-muted w-10 text-right">{cat.weight}%w</span>
+            <span className="type-small text-ink-muted shrink-0 w-32 text-right">
+              {cat.value}/100 · {cat.weight}%
+            </span>
           </div>
         ))}
       </div>

@@ -39,10 +39,10 @@ export const THRESHOLDS = {
     high: 100,           // % — fail
   },
 
-  // Trading signals
+  // Buy/sell imbalance: ratio of max side to min side (e.g. 3 means 3:1)
   buySellRatio: {
-    balanced: 0.4,       // above → pass (ratio of sells to total)
-    imbalanced: 0.8,     // above → warning (mostly sells)
+    balanced: 2,         // max/min ≤ 2 → pass
+    imbalanced: 5,       // max/min ≥ 5 → fail (between 2–5 → warning)
   },
 
   // Final score label bands
