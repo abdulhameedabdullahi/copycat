@@ -97,9 +97,13 @@ If `creatorFirstActivityMs` is null (can't determine wallet age), warning does N
 
 The check fires when: `pastLaunches.totalFound ≥ 5` AND `>50%` of those tokens (with available liquidity) have `< $1k` liquidity.
 
-**Test case**: Not found through automated testing (20+ pump.fun tokens checked from GeckoTerminal and direct RPC scan). Most fresh pump.fun tokens are "partial" (creation tx not yet indexed), and trending tokens hit the "too_old" limit.
+**Test case**: Not found live. Covered by unit test instead (see below).
 
-**Manual test instructions**: Visit pump.fun → find a creator who has launched 5+ tokens (usually labeled "serial" or found via their token creation history) → scan one of their tokens → confirm `pastLaunches.serialLauncherWarning: true`.
+**Unit test**: `src/lib/__tests__/creator.serial-launcher.test.ts` — run with `npm test`.
+- Case 1: 6 past launches, 5 with < $1k liquidity (83% low) → `serialLauncherWarning: true` ✓
+- Case 2: 6 past launches, 2 with < $1k liquidity (33% low) → `serialLauncherWarning: false` ✓
+
+Both tests mock RPC and CoinGecko responses; no live RPC calls are made.
 
 **fail-open fix (Batch 7)**: `isNotable` now uses the top-200 Solana coins as fallback when the notable-coins call fails (empty map), instead of treating every match as notable.
 

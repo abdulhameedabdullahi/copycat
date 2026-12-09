@@ -179,19 +179,25 @@ export function CreatorPanel({ mint }: Props) {
                         {r.creator.address}
                       </a>
                     </div>
-                    {r.creator.walletAgeDays != null && (
+                    {(r.creator.walletAgeHoursAtLaunch != null || r.creator.walletAgeDays != null) && (
                       <div>
-                        <div className="type-small text-ink-muted mb-0.5">Wallet age (now)</div>
-                        <div className="type-small text-ink">{r.creator.walletAgeDays} day{r.creator.walletAgeDays !== 1 ? "s" : ""}</div>
-                      </div>
-                    )}
-                    {r.creator.walletAgeHoursAtLaunch != null && (
-                      <div>
-                        <div className="type-small text-ink-muted mb-0.5">Age at launch</div>
+                        <div className="type-small text-ink-muted mb-0.5">Wallet age</div>
                         <div className="type-small text-ink">
-                          {r.creator.walletAgeHoursAtLaunch < 1
-                            ? `${Math.round(r.creator.walletAgeHoursAtLaunch * 60)} min`
-                            : `${r.creator.walletAgeHoursAtLaunch.toFixed(1)} h`}
+                          {r.creator.walletAgeHoursAtLaunch != null ? (
+                            <>
+                              {r.creator.walletAgeHoursAtLaunch < 1
+                                ? `${Math.round(r.creator.walletAgeHoursAtLaunch * 60)} min`
+                                : `${r.creator.walletAgeHoursAtLaunch.toFixed(1)} h`}
+                              {" old when it launched this token"}
+                              {r.creator.walletAgeDays != null && (
+                                <span className="text-ink-muted">
+                                  {` (${r.creator.walletAgeDays} day${r.creator.walletAgeDays !== 1 ? "s" : ""} old today)`}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            `${r.creator.walletAgeDays} day${r.creator.walletAgeDays !== 1 ? "s" : ""}`
+                          )}
                         </div>
                       </div>
                     )}
