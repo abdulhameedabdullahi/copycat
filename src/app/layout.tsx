@@ -19,6 +19,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000"),
   title: "Copycat — Real token or copycat?",
   description:
     "Paste any Solana mint address. Copycat checks it against CoinGecko listings, runs onchain security checks, and explains every risk in plain English.",

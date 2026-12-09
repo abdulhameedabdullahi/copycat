@@ -207,11 +207,22 @@ function normalizeMetadataUri(raw: string): string | null {
 }
 
 async function checkUriReachable(rawUri: string): Promise<boolean> {
-  let current = normalizeMetadataUri(rawUri);
-  if (!current || !isSafeHttpsUri(current)) return false;
+  const normalized = normalizeMetadataUri(rawUri);
+  if (!normalized) {
+    console.info(`[Copycat/URI] blocked — no https form for: ${rawUri}`);
+    return false;
+  }
+  if (!isSafeHttpsUri(normalized)) {
+    console.info(`[Copycat/URI] blocked by SSRF rules: ${normalized} (raw: ${rawUri})`);
+    return false;
+  }
 
+  let current = normalized;
   for (let hop = 0; hop < 3; hop++) {
-    if (!isSafeHttpsUri(current)) return false;
+    if (!isSafeHttpsUri(current)) {
+      console.info(`[Copycat/URI] redirect to unsafe URI blocked: ${current}`);
+      return false;
+    }
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 5_000);
@@ -220,15 +231,25 @@ async function checkUriReachable(rawUri: string): Promise<boolean> {
       if (res.ok) return true;
       if (res.status >= 300 && res.status < 400) {
         const loc: string | null = res.headers.get("location");
-        if (!loc) return false;
-        try { current = new URL(loc, current).href; } catch { return false; }
+        if (!loc) {
+          console.info(`[Copycat/URI] redirect with no Location header: ${current} → ${res.status}`);
+          return false;
+        }
+        try { current = new URL(loc, current).href; } catch {
+          console.info(`[Copycat/URI] invalid redirect Location: ${loc}`);
+          return false;
+        }
         continue;
       }
+      console.info(`[Copycat/URI] unreachable: ${current} → HTTP ${res.status} (raw: ${rawUri})`);
       return false;
-    } catch {
+    } catch (err) {
+      const reason = err instanceof Error ? (err.name === "AbortError" ? "timeout" : err.message) : String(err);
+      console.info(`[Copycat/URI] fetch failed: ${current} — ${reason} (raw: ${rawUri})`);
       return false;
     }
   }
+  console.info(`[Copycat/URI] too many redirects: ${rawUri}`);
   return false;
 }
 

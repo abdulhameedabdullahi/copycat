@@ -30,12 +30,15 @@ function riskColor(label: string): string {
 export async function GET(req: NextRequest): Promise<Response> {
   const mint = req.nextUrl.searchParams.get("mint") ?? "";
   const scan = mint ? cache.get<TokenScanResult>(`scan:${mint}`) : null;
+  const host = process.env.NEXT_PUBLIC_BASE_URL
+    ? new URL(process.env.NEXT_PUBLIC_BASE_URL).host
+    : req.nextUrl.host;
 
   const bg = scan?.verdict === "possible_impersonator" ? "#1A1414" : "#1C1D1A";
-  const symbol = scan ? (scan.symbol ?? mint.slice(0, 6)) : null;
+  const symbol = scan ? (scan.symbol?.toUpperCase() ?? mint.slice(0, 6).toUpperCase()) : null;
   const name = scan ? (scan.name ?? "Unknown token") : null;
   const vs = scan ? verdictStyle(scan.verdict) : null;
-  const scoreVal = scan ? Math.round(100 - scan.score.total) : null;
+  const scoreVal = scan ? Math.round(scan.score.total) : null;
   const rc = scan ? riskColor(scan.score.label) : null;
   const isCopycat = scan?.verdict === "possible_impersonator";
 
@@ -102,7 +105,7 @@ export async function GET(req: NextRequest): Promise<Response> {
                 {mintShort(mint)}
               </div>
             )}
-            <div style={{ color: "#A6DB2E", fontSize: "20px", fontWeight: 600 }}>copycat.so</div>
+            <div style={{ color: "#A6DB2E", fontSize: "20px", fontWeight: 600 }}>{host}</div>
           </div>
         </div>
       </div>

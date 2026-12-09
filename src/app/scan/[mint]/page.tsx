@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
-  const sym = scan.symbol ? `$${scan.symbol}` : mint.slice(0, 8);
+  const sym = scan.symbol ? `$${scan.symbol.toUpperCase()}` : mint.slice(0, 8);
   const name = scan.name ?? "Unknown token";
   const verdictLabel: Record<string, string> = {
     verified: "Verified",

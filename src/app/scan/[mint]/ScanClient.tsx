@@ -76,6 +76,8 @@ function StepIcon({ status }: { status: StepStatus }) {
 
 // ── Share panel ───────────────────────────────────────────────────────────────
 
+const SEVERITY_ORDER: Record<string, number> = { fail: 0, warning: 1, info: 2, unavailable: 3, pass: 4 };
+
 function buildShareText(scan: TokenScanResult): string {
   const verdictLabel: Record<string, string> = {
     verified: "Verified ✓",
@@ -83,16 +85,21 @@ function buildShareText(scan: TokenScanResult): string {
     unlisted: "Unlisted",
     conflicting: "Caution",
   };
-  const sym = scan.symbol ? `$${scan.symbol}` : scan.name ?? scan.mint.slice(0, 8);
+  const sym = scan.symbol ? `$${scan.symbol.toUpperCase()}` : scan.name ?? scan.mint.slice(0, 8);
   const name = scan.name ?? "Unknown token";
   const verdict = verdictLabel[scan.verdict] ?? scan.verdict;
   const risk = scan.score.label;
-  const scoreVal = Math.round(100 - scan.score.total);
+  const scoreVal = Math.round(scan.score.total);
   const url = typeof window !== "undefined" ? window.location.href : "";
 
-  const topFindings = scan.checks
+  const sortedChecks = [...scan.checks]
     .filter((c) => !MARKET_CHECK_IDS.has(c.id))
-    .slice(0, 3)
+    .sort((a, b) => (SEVERITY_ORDER[a.status] ?? 5) - (SEVERITY_ORDER[b.status] ?? 5));
+
+  const nonPass = sortedChecks.filter((c) => c.status !== "pass");
+  const topChecks = nonPass.length >= 3 ? nonPass.slice(0, 3) : sortedChecks.slice(0, 3);
+
+  const topFindings = topChecks
     .map((c) => {
       const icon = c.status === "pass" ? "✓" : c.status === "warning" ? "⚠" : c.status === "fail" ? "✗" : "–";
       return `${icon} ${c.label}${c.rawValue ? `: ${c.rawValue}` : ""}`;
@@ -117,7 +124,7 @@ function buildShareText(scan: TokenScanResult): string {
 }
 
 function buildXText(scan: TokenScanResult): string {
-  const sym = scan.symbol ? `$${scan.symbol}` : scan.name ?? "this token";
+  const sym = scan.symbol ? `$${scan.symbol.toUpperCase()}` : scan.name ?? "this token";
   const url = typeof window !== "undefined" ? window.location.href : "";
   if (scan.verdict === "possible_impersonator") {
     return `⚠️ Copycat detected: this "${sym}" is NOT the real ${scan.listedCoin?.name ?? sym} token. Check any Solana token before you buy: ${url}`;
