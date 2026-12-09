@@ -210,12 +210,14 @@ export interface CreatorInvestigation {
     walletAgeDays?: number | null;
     firstActivityDate?: string | null;
     holdingPct?: number | null;
+    walletAgeHoursAtLaunch?: number | null;
   } | null;
   funder: {
     address: string;
     amountSol: number;
     date: string;
     isFreshWallet: boolean;
+    hoursFromFundToLaunch?: number | null;
   } | null;
   pastLaunches: {
     totalFound: number;

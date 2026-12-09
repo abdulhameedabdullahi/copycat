@@ -61,19 +61,45 @@ Verdict stays `unlisted`; a `name_collision` info finding is added.
 
 ---
 
-## Creator investigation (Batch 7)
+## Creator investigation (Batch 7 + Batch 8 fixes)
 
 Triggered on-demand via "Investigate creator" button on `/scan/[mint]`.
 Cached 1 hour per mint. Never runs during the normal scan. Does not affect risk score.
 
-| Token | Mint | Status | Creator | Funder | Launches | Warnings |
-|-------|------|--------|---------|--------|----------|---------|
-| Copycat JUP (Wallet B) | `6jrU7nK32yeXFpPFfwymdP5NptaZGXW2T3VKyXhX4ChT` | complete | 264-day wallet | 0.38 SOL, fresh | 1 found | Fresh wallet created just to launch this token |
-| BEARS (fresh pump.fun) | `47nAtiqZfntxRYbpVra7rdPMjUD3pMZhk2nL3uMue4GK` | complete | 0-day wallet | 0.04 SOL, fresh | 0 found | Fresh wallet created just to launch this token |
-| BONK | `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` | too_old | — | — | — | Token too old or active to trace creation cheaply |
-| $LOAD (very fresh pump.fun) | `9V1xKW9dkRENQfwaWyA7d85vakVa9h3dRZ4Jbratpump` | partial | — | — | — | Creation tx not yet available on RPC (race condition for tokens <60s old) |
+| Token | Mint | Status | Creator | walletAgeHoursAtLaunch | Funder / fundHrs | Launches | Warnings |
+|-------|------|--------|---------|------------------------|-----------------|----------|---------|
+| Copycat JUP (Wallet B) | `6jrU7nK32yeXFpPFfwymdP5NptaZGXW2T3VKyXhX4ChT` | complete | `EwQFxxE8…` 264-day | 0.2h | 0.38 SOL / 0.2h | 1 | "Fresh wallet created just to launch this token" (correct — wallet was 12 min old at launch 264 days ago) |
+| BEARS (fresh pump.fun) | `47nAtiqZfntxRYbpVra7rdPMjUD3pMZhk2nL3uMue4GK` | complete | `GW9bW612…` 0-day | 0h | 0.04 SOL / 0h | 0 | "Fresh wallet created just to launch this token" (correct) |
+| BONK | `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` | too_old | — | — | — | — | Token too old or active to trace creation cheaply |
+| $LOAD (very fresh pump.fun) | `9V1xKW9dkRENQfwaWyA7d85vakVa9h3dRZ4Jbratpump` | partial | — | — | — | — | Creation tx not yet available on RPC (race condition for tokens <60s old) |
 
 **Budget**: ~7–21 RPC calls typical. Capped at 60. 25 txns per batch call.
+
+### Fresh-wallet fix (Batch 8)
+
+**Bug fixed**: Warning previously only checked `|fundMs - tokenCreationMs| < 24h`. A 264-day-old wallet got the warning because the first funding found happened to be within 24h of the creation tx — but that event was 264 days ago (the wallet WAS fresh then).
+
+**Fix**: Warning now requires BOTH:
+1. Wallet's first activity (oldest signature) is within 24h BEFORE the token creation tx
+2. First funding is also within 24h before the token creation tx
+
+If `creatorFirstActivityMs` is null (can't determine wallet age), warning does NOT fire.
+
+**New evidence fields** shown in UI:
+- `walletAgeHoursAtLaunch` (on `creator`) — age of wallet at the moment of token launch
+- `hoursFromFundToLaunch` (on `funder`) — hours between first funding and token creation
+
+**Copycat JUP re-test**: Warning still fires. The wallet is "264 days old NOW" because the token was created 264 days ago; the wallet was actually 0.2h old at launch. This is correct behaviour — it was a fresh wallet created specifically to impersonate JUP.
+
+**Non-fresh wallet example**: `E4HmgDKaGv2PGLXQJxqpvb92m8y5M2678u4kz4Dcpump` — creator wallet was 288h (12 days) old at launch → warning does NOT fire (correct).
+
+### Serial launcher check (Batch 7 — implementation)
+
+The check fires when: `pastLaunches.totalFound ≥ 5` AND `>50%` of those tokens (with available liquidity) have `< $1k` liquidity.
+
+**Test case**: Not found through automated testing (20+ pump.fun tokens checked from GeckoTerminal and direct RPC scan). Most fresh pump.fun tokens are "partial" (creation tx not yet indexed), and trending tokens hit the "too_old" limit.
+
+**Manual test instructions**: Visit pump.fun → find a creator who has launched 5+ tokens (usually labeled "serial" or found via their token creation history) → scan one of their tokens → confirm `pastLaunches.serialLauncherWarning: true`.
 
 **fail-open fix (Batch 7)**: `isNotable` now uses the top-200 Solana coins as fallback when the notable-coins call fails (empty map), instead of treating every match as notable.
 

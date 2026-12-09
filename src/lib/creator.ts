@@ -139,6 +139,7 @@ export async function investigateCreator(
   const creatorAddress = creatorTx.transaction.message.accountKeys[0].pubkey.toBase58();
   const isCurrentMintAuthority =
     currentMintAuthority !== null && creatorAddress === currentMintAuthority;
+  const tokenCreationMs = txBlockTimeMs(creatorTx);
 
   // ── 2. Find funder ─────────────────────────────────────────────────────────
   // Page backward through creator signature history (max 3 pages × 1000)
@@ -167,6 +168,16 @@ export async function investigateCreator(
     ? Math.floor((Date.now() - creatorFirstActivityMs) / 86_400_000)
     : null;
 
+  // walletAgeAtLaunch: how old the wallet was at the moment of token creation
+  const walletAgeAtLaunchMs =
+    tokenCreationMs != null && creatorFirstActivityMs != null
+      ? tokenCreationMs - creatorFirstActivityMs
+      : null;
+  const walletAgeHoursAtLaunch =
+    walletAgeAtLaunchMs != null
+      ? Math.round(walletAgeAtLaunchMs / 360_000) / 10
+      : null;
+
   // Fetch oldest 5 creator txns to find funder
   let funderResult: CreatorInvestigation["funder"] = null;
   if (creatorLastPage.length > 0 && callsUsed < CALL_CAP) {
@@ -176,23 +187,36 @@ export async function investigateCreator(
     const oldestTxs = await batchGetParsedTransactions(oldestFew);
     callsUsed += Math.ceil(oldestFew.length / 25);
 
-    const tokenCreationMs = txBlockTimeMs(creatorTx);
-
     for (const tx of [...oldestTxs].reverse()) {
       if (!tx) continue;
       const transfer = findSolTransferTo(tx, creatorAddress);
       if (transfer && transfer.source !== creatorAddress) {
         const fundMs = txBlockTimeMs(tx);
+        const fundToLaunchMs =
+          tokenCreationMs != null && fundMs != null
+            ? tokenCreationMs - fundMs
+            : null;
+        // Fresh wallet: BOTH the wallet's first activity AND the first funding
+        // must be within 24h before the token creation tx.
+        const TWENTY_FOUR_H = 24 * 60 * 60 * 1000;
         const isFreshWallet =
-          !!tokenCreationMs &&
-          !!fundMs &&
-          Math.abs(tokenCreationMs - fundMs) < 24 * 60 * 60 * 1000;
+          walletAgeAtLaunchMs !== null &&
+          walletAgeAtLaunchMs >= 0 &&
+          walletAgeAtLaunchMs < TWENTY_FOUR_H &&
+          fundToLaunchMs !== null &&
+          fundToLaunchMs >= 0 &&
+          fundToLaunchMs < TWENTY_FOUR_H;
         if (isFreshWallet) warnings.push("Fresh wallet created just to launch this token");
+        const hoursFromFundToLaunch =
+          fundToLaunchMs != null
+            ? Math.round(fundToLaunchMs / 360_000) / 10
+            : null;
         funderResult = {
           address: transfer.source,
           amountSol: Math.round(transfer.lamports / 1e7) / 100,
           date: fundMs ? new Date(fundMs).toISOString() : new Date().toISOString(),
           isFreshWallet,
+          hoursFromFundToLaunch,
         };
         break;
       }
@@ -292,6 +316,7 @@ export async function investigateCreator(
       walletAgeDays,
       firstActivityDate: creatorFirstActivity,
       holdingPct,
+      walletAgeHoursAtLaunch,
     },
     funder: funderResult,
     pastLaunches: {

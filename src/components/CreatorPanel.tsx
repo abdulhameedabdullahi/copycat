@@ -181,8 +181,18 @@ export function CreatorPanel({ mint }: Props) {
                     </div>
                     {r.creator.walletAgeDays != null && (
                       <div>
-                        <div className="type-small text-ink-muted mb-0.5">Wallet age</div>
+                        <div className="type-small text-ink-muted mb-0.5">Wallet age (now)</div>
                         <div className="type-small text-ink">{r.creator.walletAgeDays} day{r.creator.walletAgeDays !== 1 ? "s" : ""}</div>
+                      </div>
+                    )}
+                    {r.creator.walletAgeHoursAtLaunch != null && (
+                      <div>
+                        <div className="type-small text-ink-muted mb-0.5">Age at launch</div>
+                        <div className="type-small text-ink">
+                          {r.creator.walletAgeHoursAtLaunch < 1
+                            ? `${Math.round(r.creator.walletAgeHoursAtLaunch * 60)} min`
+                            : `${r.creator.walletAgeHoursAtLaunch.toFixed(1)} h`}
+                        </div>
                       </div>
                     )}
                     <div>
@@ -212,6 +222,16 @@ export function CreatorPanel({ mint }: Props) {
                       <div className="type-small text-ink-muted mb-0.5">Date</div>
                       <div className="type-small text-ink">{new Date(r.funder.date).toLocaleDateString()}</div>
                     </div>
+                    {r.funder.hoursFromFundToLaunch != null && (
+                      <div>
+                        <div className="type-small text-ink-muted mb-0.5">Fund → launch</div>
+                        <div className="type-small text-ink">
+                          {r.funder.hoursFromFundToLaunch < 1
+                            ? `${Math.round(r.funder.hoursFromFundToLaunch * 60)} min`
+                            : `${r.funder.hoursFromFundToLaunch.toFixed(1)} h`}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
