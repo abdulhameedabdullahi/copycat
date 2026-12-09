@@ -75,8 +75,8 @@ body {
 
 /* ── Typography scale ───────────────────────────────────────────────────── */
 .type-display {
-  font-size: 48px;
-  line-height: 52px;
+  font-size: clamp(32px, 8vw, 48px);
+  line-height: 1.1;
   font-weight: 600;
   letter-spacing: -0.02em;
 }

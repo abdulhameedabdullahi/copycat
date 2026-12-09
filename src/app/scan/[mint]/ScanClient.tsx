@@ -176,6 +176,9 @@ function SharePanel({ scan }: { scan: TokenScanResult }) {
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
+        aria-label="Share this scan"
+        aria-expanded={open}
+        aria-haspopup="true"
         className="inline-flex items-center gap-1.5 px-3 py-1.5 type-small text-ink-muted hover:text-ink border border-line rounded-[4px] transition-colors"
       >
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
@@ -290,7 +293,7 @@ export function ScanClient({ mint }: { mint: string }) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/copycat-lockup-on-dark.svg" alt="Copycat" height="24" style={{ height: 24, width: "auto" }} />
           </div>
-          <div className="bg-surface-raised border border-line rounded-[6px] p-8 text-center space-y-3">
+          <div role="alert" className="bg-surface-raised border border-line rounded-[6px] p-8 text-center space-y-3">
             <p className="type-heading text-ink">Scan failed</p>
             <p className="type-body text-ink-muted">{error}</p>
             <a href={`/scan/${mint}`} className="inline-block mt-2 type-small text-lime hover:underline">Try again</a>
@@ -318,7 +321,7 @@ export function ScanClient({ mint }: { mint: string }) {
 
           <div className="bg-surface-raised border border-line rounded-[6px] p-6">
             <h2 className="type-heading text-ink mb-4">Investigation timeline</h2>
-            <div className="space-y-3">
+            <div role="status" aria-live="polite" aria-label="Scan progress" className="space-y-3">
               {steps.map((step) => (
                 <div key={step.id} className="flex items-center gap-3">
                   <StepIcon status={step.status} />
@@ -330,7 +333,7 @@ export function ScanClient({ mint }: { mint: string }) {
             </div>
           </div>
 
-          <p className="type-small text-ink-muted text-center">
+          <p aria-live="polite" className="type-small text-ink-muted text-center">
             {truncateMint(mint)} · Scanning…
           </p>
         </div>

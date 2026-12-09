@@ -196,7 +196,10 @@ export function CreatorPanel({ mint }: Props) {
                               )}
                             </>
                           ) : (
-                            `${r.creator.walletAgeDays} day${r.creator.walletAgeDays !== 1 ? "s" : ""}`
+                            <>
+                              {`${r.creator.walletAgeDays} day${r.creator.walletAgeDays !== 1 ? "s" : ""} old today`}
+                              <span className="text-ink-muted"> (age at launch unknown)</span>
+                            </>
                           )}
                         </div>
                       </div>
