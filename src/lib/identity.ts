@@ -1,4 +1,4 @@
-import { getCoinList, searchCoins, type CoinListEntry, type SearchResult } from "./coingecko";
+import { getCoinList, getTopSolanaCoins, searchCoins, type CoinListEntry, type SearchResult } from "./coingecko";
 import type { IdentityVerdict } from "@/types";
 
 export interface IdentityResult {
@@ -16,103 +16,186 @@ function normalize(s: string): string {
   return s.toLowerCase().trim();
 }
 
+// Levenshtein distance, bails out early once dist > maxDist.
+function levenshtein(a: string, b: string, maxDist = 2): number {
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  const n = b.length;
+  let row = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = i;
+    let rowMin = prev;
+    for (let j = 1; j <= n; j++) {
+      const val = a[i - 1] === b[j - 1] ? row[j - 1] : 1 + Math.min(row[j - 1], row[j], prev);
+      row[j - 1] = prev;
+      prev = val;
+      if (val < rowMin) rowMin = val;
+    }
+    row[n] = prev;
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return row[n];
+}
+
+// True when `brand` (≥4 chars) appears as a whole space-delimited word inside `text`.
+function containsBrand(text: string, brand: string): boolean {
+  if (brand.length < 4) return false;
+  const idx = text.indexOf(brand);
+  if (idx === -1) return false;
+  const before = idx === 0 || text[idx - 1] === " ";
+  const after = idx + brand.length === text.length || text[idx + brand.length] === " ";
+  return before && after;
+}
+
+function listingResult(
+  verdict: IdentityVerdict,
+  details: string,
+  coin: CoinListEntry | SearchResult | null
+): IdentityResult {
+  if (!coin) return { verdict, verdictDetails: details, listedCoin: null };
+  return {
+    verdict,
+    verdictDetails: details,
+    listedCoin: {
+      id: coin.id,
+      name: coin.name,
+      symbol: coin.symbol.toUpperCase(),
+      thumb: (coin as SearchResult).thumb ?? null,
+    },
+  };
+}
+
 export async function checkIdentity(
   mintAddress: string,
   onchainName: string | null,
   onchainSymbol: string | null,
-  preloadedCoinList?: CoinListEntry[]
+  preloadedCoinList?: CoinListEntry[],
+  topSolanaIds?: Set<string>
 ): Promise<IdentityResult> {
   const coinList = preloadedCoinList ?? await getCoinList();
 
   // 1. Exact mint address match → Verified
-  const exactMatch = coinList.find(
+  const exactMint = coinList.find(
     (c) => c.platforms?.["solana"] &&
       normalize(c.platforms["solana"]) === normalize(mintAddress)
   );
-
-  if (exactMatch) {
+  if (exactMint) {
     return {
       verdict: "verified",
-      verdictDetails: `This mint address matches the official CoinGecko listing for ${exactMatch.name} (${exactMatch.symbol.toUpperCase()}).`,
-      listedCoin: {
-        id: exactMatch.id,
-        name: exactMatch.name,
-        symbol: exactMatch.symbol.toUpperCase(),
-        thumb: null,
-      },
+      verdictDetails: `Mint address matches the official CoinGecko listing for ${exactMint.name} (${exactMint.symbol.toUpperCase()}).`,
+      listedCoin: { id: exactMint.id, name: exactMint.name, symbol: exactMint.symbol.toUpperCase(), thumb: null },
     };
   }
 
-  // 2. Name / symbol collision with a listed coin → Possible impersonator
-  if (onchainName || onchainSymbol) {
-    const nameMatches = onchainName
-      ? coinList.filter((c) => normalize(c.name) === normalize(onchainName))
-      : [];
-    const symbolMatches = onchainSymbol
-      ? coinList.filter((c) => normalize(c.symbol) === normalize(onchainSymbol))
-      : [];
+  const normedName = onchainName ? normalize(onchainName) : null;
+  const normedSym  = onchainSymbol ? normalize(onchainSymbol) : null;
 
-    const collision = nameMatches[0] ?? symbolMatches[0];
+  // 2. Exact name or exact symbol collision (full coin list)
+  if (normedName || normedSym) {
+    const nameHit = normedName ? coinList.find((c) => normalize(c.name)   === normedName) : null;
+    const symHit  = normedSym  ? coinList.find((c) => normalize(c.symbol) === normedSym)  : null;
+    const collision = nameHit ?? symHit;
 
     if (collision) {
-      // Check if the official coin has a Solana address at all
-      const officialSolanaAddress = collision.platforms?.["solana"];
-      if (officialSolanaAddress) {
-        // Official coin exists on Solana — this is a likely impersonator
-        return {
-          verdict: "possible_impersonator",
-          verdictDetails: `The name "${onchainName ?? onchainSymbol}" matches CoinGecko's listing for ${collision.name}, but the mint address is different from the official contract (${officialSolanaAddress.slice(0, 8)}…).`,
-          listedCoin: {
-            id: collision.id,
-            name: collision.name,
-            symbol: collision.symbol.toUpperCase(),
-            thumb: null,
-          },
-        };
+      const matchKind = nameHit ? "Name" : "Symbol";
+      const matched   = nameHit ? onchainName! : onchainSymbol!;
+      const solAddr   = collision.platforms?.["solana"] ?? null;
+
+      if (solAddr) {
+        return listingResult(
+          "possible_impersonator",
+          `${matchKind} "${matched}" is an exact match for ${collision.name} (${collision.symbol.toUpperCase()}) — official Solana mint differs (${solAddr.slice(0, 8)}…).`,
+          collision
+        );
+      }
+      // Listed on another chain, no Solana address
+      return listingResult(
+        "possible_impersonator",
+        `${matchKind} matches ${collision.name} (${collision.symbol.toUpperCase()}), which has no listed Solana address.`,
+        collision
+      );
+    }
+  }
+
+  // Steps 3–4 both use the top-200 Solana coin set — fetch once
+  const top200 = topSolanaIds ?? await getTopSolanaCoins(200);
+  const topSolanaCoins = coinList.filter((c) => c.platforms?.["solana"] && top200.has(c.id));
+
+  // 3. Name contains a top-200 brand name or symbol (≥4 chars, whole-word)
+  if (normedName) {
+    for (const coin of topSolanaCoins) {
+      const coinNameNorm = normalize(coin.name);
+      const coinSymNorm  = normalize(coin.symbol);
+      const hitName = containsBrand(normedName, coinNameNorm);
+      const hitSym  = coin.symbol.length >= 4 && containsBrand(normedName, coinSymNorm);
+      if (hitName || hitSym) {
+        const brand   = hitName ? coin.name : coin.symbol.toUpperCase();
+        const solAddr = coin.platforms["solana"]!;
+        return listingResult(
+          "possible_impersonator",
+          `Name contains brand "${brand}" — official ${coin.name} (${coin.symbol.toUpperCase()}) mint: ${solAddr.slice(0, 8)}….`,
+          coin
+        );
       }
     }
   }
 
-  // 3. Try CoinGecko search for name/symbol collision (broader)
+  // 4. Edit-distance on symbol (onchain symbol ≥5 chars, top-200 Solana only, dist = 1)
+  if (normedSym && normedSym.length >= 5) {
+    for (const coin of topSolanaCoins) {
+      const coinSym = normalize(coin.symbol);
+      if (coinSym === normedSym) continue; // exact match handled above
+      if (levenshtein(normedSym, coinSym, 1) === 1) {
+        const solAddr = coin.platforms["solana"]!;
+        return listingResult(
+          "possible_impersonator",
+          `Symbol "${onchainSymbol}" differs by one character from "${coin.symbol.toUpperCase()}" (${coin.name}) — official mint: ${solAddr.slice(0, 8)}….`,
+          coin
+        );
+      }
+    }
+  }
+
+  // 5. CoinGecko search fallback (name or symbol hit)
   const searchQuery = onchainSymbol ?? onchainName;
   if (searchQuery) {
     const results: SearchResult[] = await searchCoins(searchQuery);
-    const symbolHit = results.find(
+    const hit = results.find(
       (r) =>
-        normalize(r.symbol) === normalize(onchainSymbol ?? "") ||
-        normalize(r.name) === normalize(onchainName ?? "")
+        normalize(r.symbol) === normedSym ||
+        normalize(r.name)   === normedName
     );
 
-    if (symbolHit) {
-      // The symbol/name is claimed by a popular coin — flag as possible impersonator
-      const inList = coinList.find((c) => c.id === symbolHit.id);
-      const hasSolanaContract = inList?.platforms?.["solana"];
+    if (hit) {
+      const inList  = coinList.find((c) => c.id === hit.id);
+      const solAddr = inList?.platforms?.["solana"] ?? null;
 
-      if (hasSolanaContract) {
-        return {
-          verdict: "possible_impersonator",
-          verdictDetails: `This token uses the name or symbol of ${symbolHit.name} (${symbolHit.symbol.toUpperCase()}), which is a CoinGecko-listed coin with a different official Solana contract.`,
-          listedCoin: {
-            id: symbolHit.id,
-            name: symbolHit.name,
-            symbol: symbolHit.symbol.toUpperCase(),
-            thumb: symbolHit.thumb,
-          },
-        };
+      if (solAddr) {
+        return listingResult(
+          "possible_impersonator",
+          `Uses the name or symbol of ${hit.name} (${hit.symbol.toUpperCase()}) — official Solana contract differs (${solAddr.slice(0, 8)}…).`,
+          hit
+        );
+      }
+      // The CoinGecko-listed coin exists only on another chain
+      if (inList) {
+        return listingResult(
+          "possible_impersonator",
+          `Name or symbol matches ${hit.name} (${hit.symbol.toUpperCase()}), which has no listed Solana address.`,
+          hit
+        );
       }
     }
   }
 
-  // 4. No match at all → Unlisted (not automatically unsafe)
+  // 6. No match — unlisted
   return {
     verdict: "unlisted",
-    verdictDetails: "This mint address has no match by address, name or symbol in CoinGecko's listings. Unlisted does not mean unsafe, but proceed with caution.",
+    verdictDetails: "No match by address, name, or symbol in CoinGecko's listings. Unlisted does not mean unsafe — proceed with caution.",
     listedCoin: null,
   };
 }
 
-// Address match is conclusive — name/symbol differences on-chain (e.g. "USD Coin" vs "USDC")
-// must never downgrade a verified token. Only use "conflicting" when the address does NOT match.
+// Address match is conclusive — name/symbol mismatches on verified tokens must never downgrade.
 export function detectConflict(
   identityResult: IdentityResult,
   _onchainName: string | null,

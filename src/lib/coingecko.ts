@@ -65,6 +65,23 @@ export async function getCoinList(): Promise<CoinListEntry[]> {
   return data;
 }
 
+// Top-N Solana tokens by market cap — used for name-brand and edit-distance matching.
+// Returns a Set of CoinGecko IDs. Cached 1 hour.
+export async function getTopSolanaCoins(n: number): Promise<Set<string>> {
+  const key = `coingecko:top_solana_${n}`;
+  const cached = cache.get<string[]>(key);
+  if (cached) return new Set(cached);
+
+  const data = await cgFetch<Array<{ id: string }>>(
+    `${BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${Math.min(n, 250)}&category=solana-ecosystem`
+  );
+  if (!data || data.length === 0) return new Set();
+
+  const ids = data.map((c) => c.id);
+  cache.set(key, ids, THRESHOLDS.cache.coinList);
+  return new Set(ids);
+}
+
 // ── Search ───────────────────────────────────────────────────────────────────
 
 export interface SearchResult {

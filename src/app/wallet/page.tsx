@@ -31,6 +31,12 @@ function isLowLiq(scan: QuickScanResult): boolean {
   return scan.checks.some((c) => c.id === "liquidity" && c.status === "fail");
 }
 
+function isSpam(row: TokenRow): boolean {
+  if (!row.result || row.failed) return false;
+  const liq = row.result.marketData.liquidityUsd;
+  return row.result.verdict === "unlisted" && (liq === null || liq < 100);
+}
+
 function usdValue(row: TokenRow): number {
   if (!row.result) return -1;
   const p = row.result.marketData.priceUsd;
@@ -211,6 +217,40 @@ function SkeletonRow() {
   );
 }
 
+function SpamRow({ row }: { row: TokenRow }) {
+  const [revealed, setRevealed] = useState(false);
+  const sym = row.result?.symbol ?? truncateAddress(row.mint);
+  const liq = row.result?.marketData.liquidityUsd;
+  const liqStr = liq !== null && liq !== undefined ? `$${liq.toFixed(0)}` : "no liq";
+
+  return (
+    <div className="flex items-center gap-3 px-4 py-2.5">
+      <div className="w-7 h-7 rounded-full bg-line shrink-0 flex items-center justify-center overflow-hidden">
+        {row.result?.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={row.result.logoUrl} alt={sym} className="w-full h-full object-cover" />
+        ) : (
+          <span className="type-label text-ink-muted text-[9px]">{sym.slice(0, 2).toUpperCase()}</span>
+        )}
+      </div>
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">
+        <span className="type-small font-medium text-ink-muted truncate shrink-0 max-w-[6rem]">{sym}</span>
+        {!revealed ? (
+          <button
+            onClick={() => setRevealed(true)}
+            className="type-label text-[10px] text-ink-muted/50 hover:text-ink-muted shrink-0 transition-colors"
+          >
+            show name
+          </button>
+        ) : (
+          <span className="type-small text-ink-muted/60 truncate">{row.result?.name ?? "—"}</span>
+        )}
+      </div>
+      <span className="type-label text-[10px] text-ink-muted shrink-0">{liqStr}</span>
+    </div>
+  );
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function WalletPage() {
@@ -229,6 +269,7 @@ export default function WalletPage() {
   const [aiDone, setAiDone] = useState(false);
   const [connectingWallet, setConnectingWallet] = useState<string | null>(null);
   const [detected, setDetected] = useState({ phantom: false, solflare: false, backpack: false });
+  const [spamExpanded, setSpamExpanded] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -271,6 +312,10 @@ export default function WalletPage() {
       ).length,
       highRisk: high.length,
       caution: done.filter((r) => r.result!.score.label === "Caution").length,
+      spamCount: done.filter((r) => {
+        const liq = r.result!.marketData.liquidityUsd;
+        return r.result!.verdict === "unlisted" && (liq === null || liq < 100);
+      }).length,
       highestRisk,
       highRiskValue,
     };
@@ -278,12 +323,16 @@ export default function WalletPage() {
 
   // ── Token list display ────────────────────────────────────────────────────
 
-  const { completedRows, pendingRows } = useMemo(() => {
+  const { mainRows, spamRows, pendingRows } = useMemo(() => {
     const completed = scanRows
       .filter((r) => r.result !== null || r.failed)
       .sort((a, b) => usdValue(b) - usdValue(a));
     const pending = scanRows.filter((r) => r.result === null && !r.failed);
-    return { completedRows: completed, pendingRows: pending };
+    return {
+      mainRows: completed.filter((r) => !isSpam(r)),
+      spamRows: completed.filter((r) => isSpam(r)),
+      pendingRows: pending,
+    };
   }, [scanRows]);
 
   // ── Trigger AI summary when all scans complete ────────────────────────────
@@ -644,6 +693,11 @@ export default function WalletPage() {
 
               {/* Key findings */}
               <div className="space-y-2">
+                {stats.spamCount > 0 && (
+                  <div className="type-small text-ink-muted">
+                    {stats.spamCount} likely spam airdrop{stats.spamCount !== 1 ? "s" : ""} — hidden below
+                  </div>
+                )}
                 {stats.riskyAuthorities > 0 && (
                   <div className="flex items-start gap-2 type-small text-caution">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" className="shrink-0 mt-0.5" aria-hidden="true">
@@ -702,9 +756,9 @@ export default function WalletPage() {
               <div className="bg-surface-raised border border-line rounded-[6px] p-8 text-center">
                 <p className="type-body text-ink-muted">This wallet holds no fungible tokens.</p>
               </div>
-            ) : (
+            ) : (mainRows.length > 0 || pendingRows.length > 0) ? (
               <div className="bg-surface-raised border border-line rounded-[6px] divide-y divide-line overflow-hidden">
-                {completedRows.map((row) =>
+                {mainRows.map((row) =>
                   row.failed ? (
                     <div key={row.mint} className="flex items-center gap-3 px-4 py-3">
                       <div className="w-8 h-8 rounded-full bg-line shrink-0" />
@@ -720,6 +774,31 @@ export default function WalletPage() {
                 {pendingRows.map((row) => (
                   <SkeletonRow key={row.mint} />
                 ))}
+              </div>
+            ) : null}
+
+            {/* Spam / dust section */}
+            {spamRows.length > 0 && (
+              <div className="bg-surface-raised border border-line rounded-[6px] overflow-hidden">
+                <button
+                  onClick={() => setSpamExpanded((v) => !v)}
+                  className="w-full flex items-center justify-between px-4 py-3 type-small text-ink-muted hover:text-ink transition-colors"
+                >
+                  <span>Likely spam or dust ({spamRows.length} token{spamRows.length !== 1 ? "s" : ""})</span>
+                  <svg
+                    viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor"
+                    strokeWidth="2" strokeLinecap="square"
+                    className={`transition-transform duration-150 ${spamExpanded ? "rotate-180" : ""}`}
+                    aria-hidden="true"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+                {spamExpanded && (
+                  <div className="divide-y divide-line border-t border-line">
+                    {spamRows.map((row) => <SpamRow key={row.mint} row={row} />)}
+                  </div>
+                )}
               </div>
             )}
           </>
