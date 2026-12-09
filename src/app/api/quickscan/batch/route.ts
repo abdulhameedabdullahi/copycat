@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { batchGetMintAccounts, isValidSolanaAddress } from "@/lib/solana";
-import { getOnchainTokenMulti, getCoinList, getTopSolanaCoins } from "@/lib/coingecko";
+import { getOnchainTokenMulti, getCoinList, getTopSolanaCoins, getNotableCoins } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
 import { computeScore } from "@/lib/scoring";
@@ -57,12 +57,13 @@ export async function POST(req: NextRequest): Promise<Response> {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        // All four in parallel: mint accounts, CoinGecko token data, coin list, top Solana IDs
-        const [mintInfoMap, cgTokenMap, coinList, topSolanaIds] = await Promise.all([
+        // All five in parallel: mint accounts, CoinGecko token data, coin list, top Solana IDs, notable coins
+        const [mintInfoMap, cgTokenMap, coinList, topSolanaIds, notableCoins] = await Promise.all([
           batchGetMintAccounts(mints),
           getOnchainTokenMulti(mints),
           getCoinList(),
           getTopSolanaCoins(200),
+          getNotableCoins(),
         ] as const);
 
         // Build all results (checkIdentity calls are fast after coin list is cached)
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             const symbol = cgData?.symbol ?? null;
             const logoUrl = cgData?.image_url ?? null;
 
-            let identity = await checkIdentity(mint, name, symbol, coinList, topSolanaIds);
+            let identity = await checkIdentity(mint, name, symbol, coinList, topSolanaIds, notableCoins);
             identity = detectConflict(identity, name, symbol);
 
             // Build a minimal pool entry for the liquidity check using total_reserve_in_usd
@@ -95,6 +96,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               verdict: identity.verdict,
               tradeData: null,
               lookalikesFound: identity.lookalikesFound,
+              infoMatch: identity.infoMatch,
             });
 
             const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);

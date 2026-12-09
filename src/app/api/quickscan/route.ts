@@ -55,6 +55,7 @@ export async function GET(
       verdict: identity.verdict,
       tradeData: null,
       lookalikesFound: identity.lookalikesFound,
+      infoMatch: identity.infoMatch,
     });
 
     const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);

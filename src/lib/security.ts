@@ -31,6 +31,7 @@ export interface SecurityInputs {
   verdict: IdentityVerdict;
   tradeData: TradeData | null;
   lookalikesFound?: LookalikChar[] | null;
+  infoMatch?: { name: string; symbol: string; hasSolanaListing: boolean } | null;
 }
 
 function resolveAuthority(
@@ -315,6 +316,19 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
       rawValue: rawVal,
       authorityAddress: md.updateAuthority ?? undefined,
       dataSource: "Solana RPC",
+      observedAt,
+    }));
+  }
+
+  // ── Name/ticker collision (non-notable coin) ──────────────────────────────
+  if (inputs.infoMatch) {
+    const { name, symbol, hasSolanaListing } = inputs.infoMatch;
+    const description = hasSolanaListing
+      ? `Shares its name/ticker with ${name} (${symbol}), a small listed token`
+      : `Shares its ticker with ${name} (${symbol}) on another blockchain`;
+    checks.push(check("name_collision", "Name/ticker collision", "info", description, {
+      rawValue: description,
+      dataSource: "CoinGecko",
       observedAt,
     }));
   }

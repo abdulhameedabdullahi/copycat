@@ -65,6 +65,37 @@ export async function getCoinList(): Promise<CoinListEntry[]> {
   return data;
 }
 
+// Global top-N coins by market cap — used for notability gate in identity checks.
+export interface NotableCoin {
+  id: string;
+  rank: number;
+  marketCap: number;
+}
+
+export async function getNotableCoins(): Promise<Map<string, NotableCoin>> {
+  const key = "coingecko:notable_coins";
+  const cached = cache.get<[string, NotableCoin][]>(key);
+  if (cached) return new Map(cached);
+
+  const data = await cgFetch<Array<{ id: string; market_cap_rank: number; market_cap: number }>>(
+    `${BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false`
+  );
+  if (!data || data.length === 0) return new Map();
+
+  const map = new Map<string, NotableCoin>();
+  for (const c of data) {
+    if (!c.id) continue;
+    const rank = c.market_cap_rank ?? 9999;
+    const marketCap = c.market_cap ?? 0;
+    if (rank <= 300 || marketCap >= 10_000_000) {
+      map.set(c.id, { id: c.id, rank, marketCap });
+    }
+  }
+
+  cache.set(key, [...map.entries()], THRESHOLDS.cache.coinList);
+  return map;
+}
+
 // Top-N Solana tokens by market cap — used for name-brand and edit-distance matching.
 // Returns a Set of CoinGecko IDs. Cached 1 hour.
 export async function getTopSolanaCoins(n: number): Promise<Set<string>> {

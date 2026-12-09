@@ -1,4 +1,4 @@
-import { getCoinList, getTopSolanaCoins, searchCoins, type CoinListEntry, type SearchResult } from "./coingecko";
+import { getCoinList, getTopSolanaCoins, getNotableCoins, searchCoins, type CoinListEntry, type SearchResult, type NotableCoin } from "./coingecko";
 import type { IdentityVerdict } from "@/types";
 
 export interface LookalikChar {
@@ -19,6 +19,7 @@ export interface IdentityResult {
     officialMint: string | null;
   } | null;
   lookalikesFound: LookalikChar[] | null;
+  infoMatch: { name: string; symbol: string; hasSolanaListing: boolean } | null;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -124,7 +125,7 @@ function detectLookalikes(text: string, field: "name" | "symbol"): {
   return { normalized: result, found };
 }
 
-// ── listingResult helper ──────────────────────────────────────────────────────
+// ── listingResult / infoResult helpers ───────────────────────────────────────
 
 function listingResult(
   verdict: IdentityVerdict,
@@ -144,7 +145,29 @@ function listingResult(
       thumb: (coin as SearchResult).thumb ?? null,
       officialMint: officialMint || null,
     },
+    infoMatch: null,
   };
+}
+
+function infoResult(
+  coin: CoinListEntry,
+  hasSolanaListing: boolean,
+  lookalikesFound: LookalikChar[] | null
+): IdentityResult {
+  return {
+    verdict: "unlisted",
+    verdictDetails: "No match by address, name, or symbol in CoinGecko's listings. Unlisted does not mean unsafe — proceed with caution.",
+    listedCoin: null,
+    lookalikesFound,
+    infoMatch: { name: coin.name, symbol: coin.symbol.toUpperCase(), hasSolanaListing },
+  };
+}
+
+function isNotable(id: string, notableCoins: Map<string, NotableCoin>): boolean {
+  // Empty map means the API fetch failed — fail open (treat all as notable) to avoid false negatives
+  if (notableCoins.size === 0) return true;
+  const data = notableCoins.get(id);
+  return !!data && (data.rank <= 300 || data.marketCap >= 10_000_000);
 }
 
 // ── Main identity check ───────────────────────────────────────────────────────
@@ -154,7 +177,8 @@ export async function checkIdentity(
   onchainName: string | null,
   onchainSymbol: string | null,
   preloadedCoinList?: CoinListEntry[],
-  topSolanaIds?: Set<string>
+  topSolanaIds?: Set<string>,
+  preloadedNotableCoins?: Map<string, NotableCoin>
 ): Promise<IdentityResult> {
   const coinList = preloadedCoinList ?? (await getCoinList());
 
@@ -176,8 +200,12 @@ export async function checkIdentity(
         officialMint: exactMint.platforms["solana"] ?? null,
       },
       lookalikesFound: null,
+      infoMatch: null,
     };
   }
+
+  // Notability map — deferred until after the exact-mint check (common verified case returns early)
+  const notableCoins = preloadedNotableCoins ?? (await getNotableCoins());
 
   // Detect lookalike characters in name and symbol before comparison
   const nameLookalike = onchainName ? detectLookalikes(onchainName, "name") : null;
@@ -195,6 +223,9 @@ export async function checkIdentity(
   const normedName = onchainName ? normalize(onchainName) : null;
   const normedSym = onchainSymbol ? normalize(onchainSymbol) : null;
 
+  // Non-notable match deferred until after steps 3–5 (which are always notable)
+  let deferredInfoMatch: IdentityResult | null = null;
+
   // 2. Exact name or exact symbol collision (full coin list)
   if (normedName || normedSym) {
     const nameHit = normedName ? coinList.find((c) => normalize(c.name) === normedName) : null;
@@ -206,20 +237,25 @@ export async function checkIdentity(
       const matched = nameHit ? onchainName! : onchainSymbol!;
       const solAddr = collision.platforms?.["solana"] ?? null;
 
-      if (solAddr) {
+      if (isNotable(collision.id, notableCoins)) {
+        if (solAddr) {
+          return listingResult(
+            "possible_impersonator",
+            `${matchKind} "${matched}" is an exact match for ${collision.name} (${collision.symbol.toUpperCase()}) — official Solana mint differs (${solAddr.slice(0, 8)}…).`,
+            collision,
+            hasLookalikes ? allLookalikes : null
+          );
+        }
         return listingResult(
           "possible_impersonator",
-          `${matchKind} "${matched}" is an exact match for ${collision.name} (${collision.symbol.toUpperCase()}) — official Solana mint differs (${solAddr.slice(0, 8)}…).`,
+          `${matchKind} matches ${collision.name} (${collision.symbol.toUpperCase()}), which has no listed Solana address.`,
           collision,
           hasLookalikes ? allLookalikes : null
         );
+      } else {
+        // Not notable — store as info finding and continue checking steps 3–5
+        deferredInfoMatch = infoResult(collision, !!solAddr, hasLookalikes ? allLookalikes : null);
       }
-      return listingResult(
-        "possible_impersonator",
-        `${matchKind} matches ${collision.name} (${collision.symbol.toUpperCase()}), which has no listed Solana address.`,
-        collision,
-        hasLookalikes ? allLookalikes : null
-      );
     }
   }
 
@@ -300,24 +336,31 @@ export async function checkIdentity(
       const inList = coinList.find((c) => c.id === hit.id);
       const solAddr = inList?.platforms?.["solana"] ?? null;
 
-      if (solAddr) {
-        return listingResult(
-          "possible_impersonator",
-          `Uses the name or symbol of ${hit.name} (${hit.symbol.toUpperCase()}) — official Solana contract differs (${solAddr.slice(0, 8)}…).`,
-          hit,
-          hasLookalikes ? allLookalikes : null
-        );
-      }
-      if (inList) {
-        return listingResult(
-          "possible_impersonator",
-          `Name or symbol matches ${hit.name} (${hit.symbol.toUpperCase()}), which has no listed Solana address.`,
-          hit,
-          hasLookalikes ? allLookalikes : null
-        );
+      if (isNotable(hit.id, notableCoins)) {
+        if (solAddr) {
+          return listingResult(
+            "possible_impersonator",
+            `Uses the name or symbol of ${hit.name} (${hit.symbol.toUpperCase()}) — official Solana contract differs (${solAddr.slice(0, 8)}…).`,
+            hit,
+            hasLookalikes ? allLookalikes : null
+          );
+        }
+        if (inList) {
+          return listingResult(
+            "possible_impersonator",
+            `Name or symbol matches ${hit.name} (${hit.symbol.toUpperCase()}), which has no listed Solana address.`,
+            hit,
+            hasLookalikes ? allLookalikes : null
+          );
+        }
+      } else if (!deferredInfoMatch && inList) {
+        deferredInfoMatch = infoResult(inList, !!solAddr, hasLookalikes ? allLookalikes : null);
       }
     }
   }
+
+  // Return non-notable info match if any (steps 3–5 found nothing notable)
+  if (deferredInfoMatch) return deferredInfoMatch;
 
   // 7. No match — unlisted. Still report lookalikes as a warning if found.
   return {
@@ -326,6 +369,7 @@ export async function checkIdentity(
       "No match by address, name, or symbol in CoinGecko's listings. Unlisted does not mean unsafe — proceed with caution.",
     listedCoin: null,
     lookalikesFound: hasLookalikes ? allLookalikes : null,
+    infoMatch: null,
   };
 }
 

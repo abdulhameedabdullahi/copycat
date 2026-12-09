@@ -13,6 +13,7 @@ import {
   getTopPools,
   getPoolTrades,
   getPoolAddress,
+  getNotableCoins,
 } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
@@ -90,13 +91,15 @@ export async function GET(req: NextRequest): Promise<Response> {
         const metaplexP = getMetaplexMetadata(mint);
         const securityP = getTokenSecurityInfo(mint);
         const poolsP = getTokenPools(mint);
+        const notableCoinsP = getNotableCoins();
 
         // identity step: getOnchainToken → checkIdentity
         const identityP = tokenP.then(async (token) => {
           const attrs = token?.data?.attributes;
           const name = attrs?.name ?? null;
           const symbol = attrs?.symbol ?? null;
-          let identity = await checkIdentity(mint, name, symbol);
+          const notableCoins = await notableCoinsP;
+          let identity = await checkIdentity(mint, name, symbol, undefined, undefined, notableCoins);
           identity = detectConflict(identity, name, symbol);
           emit({ type: "step", id: "identity", status: "done" });
           return { token, name, symbol, identity };
@@ -111,6 +114,7 @@ export async function GET(req: NextRequest): Promise<Response> {
               verdictDetails: "Identity check failed.",
               listedCoin: null,
               lookalikesFound: null,
+              infoMatch: null,
             },
           };
         });
@@ -243,6 +247,7 @@ export async function GET(req: NextRequest): Promise<Response> {
           verdict: identity.verdict,
           tradeData,
           lookalikesFound: identity.lookalikesFound,
+          infoMatch: identity.infoMatch,
         });
         const score = computeScore(identity.verdict, checks);
 

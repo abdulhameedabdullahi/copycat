@@ -78,6 +78,12 @@ function StepIcon({ status }: { status: StepStatus }) {
 
 const SEVERITY_ORDER: Record<string, number> = { fail: 0, warning: 1, info: 2, unavailable: 3, pass: 4 };
 
+function canonicalUrl(mint: string): string {
+  const base = process.env.NEXT_PUBLIC_BASE_URL ??
+    (typeof window !== "undefined" ? window.location.origin : "");
+  return `${base}/scan/${mint}`;
+}
+
 function buildShareText(scan: TokenScanResult): string {
   const verdictLabel: Record<string, string> = {
     verified: "Verified ✓",
@@ -90,7 +96,7 @@ function buildShareText(scan: TokenScanResult): string {
   const verdict = verdictLabel[scan.verdict] ?? scan.verdict;
   const risk = scan.score.label;
   const scoreVal = Math.round(scan.score.total);
-  const url = typeof window !== "undefined" ? window.location.href : "";
+  const url = canonicalUrl(scan.mint);
 
   const sortedChecks = [...scan.checks]
     .filter((c) => !MARKET_CHECK_IDS.has(c.id))
@@ -125,7 +131,7 @@ function buildShareText(scan: TokenScanResult): string {
 
 function buildXText(scan: TokenScanResult): string {
   const sym = scan.symbol ? `$${scan.symbol.toUpperCase()}` : scan.name ?? "this token";
-  const url = typeof window !== "undefined" ? window.location.href : "";
+  const url = canonicalUrl(scan.mint);
   if (scan.verdict === "possible_impersonator") {
     return `⚠️ Copycat detected: this "${sym}" is NOT the real ${scan.listedCoin?.name ?? sym} token. Check any Solana token before you buy: ${url}`;
   }
@@ -146,7 +152,7 @@ function SharePanel({ scan }: { scan: TokenScanResult }) {
   }, []);
 
   function copyLink() {
-    navigator.clipboard.writeText(window.location.href).catch(() => {});
+    navigator.clipboard.writeText(canonicalUrl(scan.mint)).catch(() => {});
     setCopied("link");
     setTimeout(() => setCopied(null), 2000);
   }
