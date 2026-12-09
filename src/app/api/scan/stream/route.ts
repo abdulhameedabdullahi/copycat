@@ -57,8 +57,14 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const stream = new ReadableStream({
     async start(controller) {
+      let streamClosed = false;
       function emit(event: ScanProgressEvent) {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        if (streamClosed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          streamClosed = true;
+        }
       }
 
       try {
@@ -330,7 +336,9 @@ export async function GET(req: NextRequest): Promise<Response> {
         console.error("[Copycat/stream] Error:", err);
         emit({ type: "error", message: "Scan failed. Please try again." });
       } finally {
-        controller.close();
+        if (!streamClosed) {
+          try { controller.close(); } catch { /* already closed */ }
+        }
       }
     },
   });

@@ -29,10 +29,10 @@ function verdictStyle(verdict: IdentityVerdict): {
   bg: string; color: string; label: string;
 } {
   switch (verdict) {
-    case "verified":           return { bg: "#2E3A16", color: "#A6DB2E", label: "✓ Verified" };
-    case "possible_impersonator": return { bg: "#3A2222", color: "#FF6B6B", label: "⚠ Copycat detected" };
-    case "conflicting":        return { bg: "#3A3018", color: "#F2B13B", label: "△ Caution" };
-    default:                   return { bg: "#2A2E35", color: "#9AA3B2", label: "○ Unlisted" };
+    case "verified":           return { bg: "#2E3A16", color: "#A6DB2E", label: "Verified" };
+    case "possible_impersonator": return { bg: "#3A2222", color: "#FF6B6B", label: "Copycat detected" };
+    case "conflicting":        return { bg: "#3A3018", color: "#F2B13B", label: "Caution" };
+    default:                   return { bg: "#2A2E35", color: "#9AA3B2", label: "Unlisted" };
   }
 }
 
