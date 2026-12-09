@@ -94,6 +94,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               holderOwners: null,
               verdict: identity.verdict,
               tradeData: null,
+              lookalikesFound: identity.lookalikesFound,
             });
 
             const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);

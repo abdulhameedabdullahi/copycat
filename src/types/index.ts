@@ -88,6 +88,21 @@ export interface RiskScoreBreakdown {
   missingChecks: string[];
 }
 
+// ── Scan progress (SSE stream) ──────────────────────────────────────────────
+
+export type StepId =
+  | "identity" | "mint_account" | "extensions" | "metadata"
+  | "pools" | "holders" | "trades" | "scoring" | "explanation";
+
+export type StepStatus = "pending" | "running" | "done" | "failed" | "skipped";
+
+export interface ScanStepEvent  { type: "step"; id: StepId; status: StepStatus }
+export interface ScanDoneEvent  { type: "done"; result: TokenScanResult }
+export interface ScanErrorEvent { type: "error"; message: string }
+export type ScanProgressEvent = ScanStepEvent | ScanDoneEvent | ScanErrorEvent;
+
+// ── Token scan result ────────────────────────────────────────────────────────
+
 export interface TokenScanResult {
   mint: string;
   scannedAt: string;
@@ -105,6 +120,7 @@ export interface TokenScanResult {
     name: string;
     symbol: string;
     thumb: string | null;
+    officialMint: string | null; // official Solana mint for the matched coin
   } | null;
 
   // Security checks
@@ -151,6 +167,7 @@ export interface QuickScanResult {
     name: string;
     symbol: string;
     thumb: string | null;
+    officialMint: string | null;
   } | null;
   checks: SecurityCheck[];
   extensions: TokenExtension[];

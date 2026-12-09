@@ -86,7 +86,7 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
   // Build the display-ready extension list
   const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);
 
-  const checks = runSecurityChecks({ mint, mintInfo, largestHolders, securityInfo, pools: filteredPools, tokenMetadata, holderOwners, verdict: identity.verdict, tradeData });
+  const checks = runSecurityChecks({ mint, mintInfo, largestHolders, securityInfo, pools: filteredPools, tokenMetadata, holderOwners, verdict: identity.verdict, tradeData, lookalikesFound: identity.lookalikesFound });
   const score = computeScore(identity.verdict, checks);
 
   const totalLiquidityUsd = topPools.length > 0

@@ -1,6 +1,13 @@
 import { getCoinList, getTopSolanaCoins, searchCoins, type CoinListEntry, type SearchResult } from "./coingecko";
 import type { IdentityVerdict } from "@/types";
 
+export interface LookalikChar {
+  original: string;
+  normalized: string;
+  position: number;
+  field: "name" | "symbol";
+}
+
 export interface IdentityResult {
   verdict: IdentityVerdict;
   verdictDetails: string;
@@ -9,8 +16,12 @@ export interface IdentityResult {
     name: string;
     symbol: string;
     thumb: string | null;
+    officialMint: string | null;
   } | null;
+  lookalikesFound: LookalikChar[] | null;
 }
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function normalize(s: string): string {
   return s.toLowerCase().trim();
@@ -46,23 +57,97 @@ function containsBrand(text: string, brand: string): boolean {
   return before && after;
 }
 
+// ── Lookalike character normalization ─────────────────────────────────────────
+
+const ZERO_WIDTH_RE = /[​‌‍﻿­⁠᠎͏]/g;
+
+// Map of Unicode lookalike characters → ASCII equivalents.
+// Covers: Cyrillic, Greek, digit substitutions.
+const LOOKALIKE_MAP: Record<string, string> = {
+  // Cyrillic lowercase
+  "а": "a", // а
+  "е": "e", // е
+  "о": "o", // о
+  "р": "p", // р
+  "с": "c", // с
+  "х": "x", // х
+  "у": "y", // у
+  "і": "i", // і
+  "ј": "j", // ј
+  // Cyrillic uppercase
+  "А": "A", // А
+  "Е": "E", // Е
+  "О": "O", // О
+  "Р": "P", // Р
+  "С": "C", // С
+  "Х": "X", // Х
+  "У": "Y", // У
+  "І": "I", // І
+  // Greek lowercase
+  "ο": "o", // ο (omicron)
+  "α": "a", // α (alpha)
+  "ρ": "p", // ρ (rho)
+  // Greek uppercase
+  "Ο": "O", // Ο
+  "Α": "A", // Α
+  "Ρ": "P", // Ρ
+  // Digit lookalikes
+  "0": "o",
+  "1": "l",
+};
+
+function mapLookalike(c: string): string {
+  const cp = c.codePointAt(0) ?? 0;
+  // Full-width uppercase A-Z (U+FF21–FF3A)
+  if (cp >= 0xff21 && cp <= 0xff3a) return String.fromCharCode(cp - 0xff21 + 65);
+  // Full-width lowercase a-z (U+FF41–FF5A)
+  if (cp >= 0xff41 && cp <= 0xff5a) return String.fromCharCode(cp - 0xff41 + 97);
+  return LOOKALIKE_MAP[c] ?? c;
+}
+
+function detectLookalikes(text: string, field: "name" | "symbol"): {
+  normalized: string;
+  found: LookalikChar[];
+} {
+  // Strip zero-width characters first
+  const stripped = text.replace(ZERO_WIDTH_RE, "");
+  const found: LookalikChar[] = [];
+  let result = "";
+  for (let i = 0; i < stripped.length; i++) {
+    const c = stripped[i];
+    const normed = mapLookalike(c);
+    if (normed !== c) {
+      found.push({ original: c, normalized: normed, position: i, field });
+    }
+    result += normed;
+  }
+  return { normalized: result, found };
+}
+
+// ── listingResult helper ──────────────────────────────────────────────────────
+
 function listingResult(
   verdict: IdentityVerdict,
   details: string,
-  coin: CoinListEntry | SearchResult | null
+  coin: CoinListEntry | SearchResult,
+  lookalikesFound: LookalikChar[] | null = null
 ): IdentityResult {
-  if (!coin) return { verdict, verdictDetails: details, listedCoin: null };
+  const officialMint = (coin as CoinListEntry).platforms?.["solana"] ?? null;
   return {
     verdict,
     verdictDetails: details,
+    lookalikesFound: lookalikesFound ?? null,
     listedCoin: {
       id: coin.id,
       name: coin.name,
       symbol: coin.symbol.toUpperCase(),
       thumb: (coin as SearchResult).thumb ?? null,
+      officialMint: officialMint || null,
     },
   };
 }
+
+// ── Main identity check ───────────────────────────────────────────────────────
 
 export async function checkIdentity(
   mintAddress: string,
@@ -71,69 +156,92 @@ export async function checkIdentity(
   preloadedCoinList?: CoinListEntry[],
   topSolanaIds?: Set<string>
 ): Promise<IdentityResult> {
-  const coinList = preloadedCoinList ?? await getCoinList();
+  const coinList = preloadedCoinList ?? (await getCoinList());
 
   // 1. Exact mint address match → Verified
   const exactMint = coinList.find(
-    (c) => c.platforms?.["solana"] &&
+    (c) =>
+      c.platforms?.["solana"] &&
       normalize(c.platforms["solana"]) === normalize(mintAddress)
   );
   if (exactMint) {
     return {
       verdict: "verified",
       verdictDetails: `Mint address matches the official CoinGecko listing for ${exactMint.name} (${exactMint.symbol.toUpperCase()}).`,
-      listedCoin: { id: exactMint.id, name: exactMint.name, symbol: exactMint.symbol.toUpperCase(), thumb: null },
+      listedCoin: {
+        id: exactMint.id,
+        name: exactMint.name,
+        symbol: exactMint.symbol.toUpperCase(),
+        thumb: null,
+        officialMint: exactMint.platforms["solana"] ?? null,
+      },
+      lookalikesFound: null,
     };
   }
 
+  // Detect lookalike characters in name and symbol before comparison
+  const nameLookalike = onchainName ? detectLookalikes(onchainName, "name") : null;
+  const symLookalike = onchainSymbol ? detectLookalikes(onchainSymbol, "symbol") : null;
+  const allLookalikes: LookalikChar[] = [
+    ...(nameLookalike?.found ?? []),
+    ...(symLookalike?.found ?? []),
+  ];
+  const hasLookalikes = allLookalikes.length > 0;
+
+  // Normalized versions for lookalike-aware matching
+  const normalizedName = nameLookalike ? normalize(nameLookalike.normalized) : null;
+  const normalizedSym = symLookalike ? normalize(symLookalike.normalized) : null;
+
   const normedName = onchainName ? normalize(onchainName) : null;
-  const normedSym  = onchainSymbol ? normalize(onchainSymbol) : null;
+  const normedSym = onchainSymbol ? normalize(onchainSymbol) : null;
 
   // 2. Exact name or exact symbol collision (full coin list)
   if (normedName || normedSym) {
-    const nameHit = normedName ? coinList.find((c) => normalize(c.name)   === normedName) : null;
-    const symHit  = normedSym  ? coinList.find((c) => normalize(c.symbol) === normedSym)  : null;
+    const nameHit = normedName ? coinList.find((c) => normalize(c.name) === normedName) : null;
+    const symHit = normedSym ? coinList.find((c) => normalize(c.symbol) === normedSym) : null;
     const collision = nameHit ?? symHit;
 
     if (collision) {
       const matchKind = nameHit ? "Name" : "Symbol";
-      const matched   = nameHit ? onchainName! : onchainSymbol!;
-      const solAddr   = collision.platforms?.["solana"] ?? null;
+      const matched = nameHit ? onchainName! : onchainSymbol!;
+      const solAddr = collision.platforms?.["solana"] ?? null;
 
       if (solAddr) {
         return listingResult(
           "possible_impersonator",
           `${matchKind} "${matched}" is an exact match for ${collision.name} (${collision.symbol.toUpperCase()}) — official Solana mint differs (${solAddr.slice(0, 8)}…).`,
-          collision
+          collision,
+          hasLookalikes ? allLookalikes : null
         );
       }
-      // Listed on another chain, no Solana address
       return listingResult(
         "possible_impersonator",
         `${matchKind} matches ${collision.name} (${collision.symbol.toUpperCase()}), which has no listed Solana address.`,
-        collision
+        collision,
+        hasLookalikes ? allLookalikes : null
       );
     }
   }
 
   // Steps 3–4 both use the top-200 Solana coin set — fetch once
-  const top200 = topSolanaIds ?? await getTopSolanaCoins(200);
+  const top200 = topSolanaIds ?? (await getTopSolanaCoins(200));
   const topSolanaCoins = coinList.filter((c) => c.platforms?.["solana"] && top200.has(c.id));
 
   // 3. Name contains a top-200 brand name or symbol (≥4 chars, whole-word)
   if (normedName) {
     for (const coin of topSolanaCoins) {
       const coinNameNorm = normalize(coin.name);
-      const coinSymNorm  = normalize(coin.symbol);
+      const coinSymNorm = normalize(coin.symbol);
       const hitName = containsBrand(normedName, coinNameNorm);
-      const hitSym  = coin.symbol.length >= 4 && containsBrand(normedName, coinSymNorm);
+      const hitSym = coin.symbol.length >= 4 && containsBrand(normedName, coinSymNorm);
       if (hitName || hitSym) {
-        const brand   = hitName ? coin.name : coin.symbol.toUpperCase();
+        const brand = hitName ? coin.name : coin.symbol.toUpperCase();
         const solAddr = coin.platforms["solana"]!;
         return listingResult(
           "possible_impersonator",
           `Name contains brand "${brand}" — official ${coin.name} (${coin.symbol.toUpperCase()}) mint: ${solAddr.slice(0, 8)}….`,
-          coin
+          coin,
+          hasLookalikes ? allLookalikes : null
         );
       }
     }
@@ -143,55 +251,81 @@ export async function checkIdentity(
   if (normedSym && normedSym.length >= 5) {
     for (const coin of topSolanaCoins) {
       const coinSym = normalize(coin.symbol);
-      if (coinSym === normedSym) continue; // exact match handled above
+      if (coinSym === normedSym) continue;
       if (levenshtein(normedSym, coinSym, 1) === 1) {
         const solAddr = coin.platforms["solana"]!;
         return listingResult(
           "possible_impersonator",
           `Symbol "${onchainSymbol}" differs by one character from "${coin.symbol.toUpperCase()}" (${coin.name}) — official mint: ${solAddr.slice(0, 8)}….`,
-          coin
+          coin,
+          hasLookalikes ? allLookalikes : null
         );
       }
     }
   }
 
-  // 5. CoinGecko search fallback (name or symbol hit)
+  // 5. Lookalike-normalized re-check against top-200 (exact match after normalization = stronger verdict)
+  if (hasLookalikes && (normalizedName || normalizedSym)) {
+    const normNameHit = normalizedName
+      ? topSolanaCoins.find((c) => normalize(c.name) === normalizedName)
+      : null;
+    const normSymHit = normalizedSym
+      ? topSolanaCoins.find((c) => normalize(c.symbol) === normalizedSym)
+      : null;
+    const lookalikeCoin = normNameHit ?? normSymHit;
+
+    if (lookalikeCoin) {
+      const solAddr = lookalikeCoin.platforms["solana"]!;
+      const displayField = normNameHit ? onchainName! : onchainSymbol!;
+      const realSymbol = lookalikeCoin.symbol.toUpperCase();
+      return listingResult(
+        "possible_impersonator",
+        `Looks like ${lookalikeCoin.name} (${realSymbol}) but contains lookalike characters — official mint: ${solAddr.slice(0, 8)}….`,
+        lookalikeCoin,
+        allLookalikes
+      );
+    }
+  }
+
+  // 6. CoinGecko search fallback (name or symbol hit)
   const searchQuery = onchainSymbol ?? onchainName;
   if (searchQuery) {
     const results: SearchResult[] = await searchCoins(searchQuery);
     const hit = results.find(
       (r) =>
-        normalize(r.symbol) === normedSym ||
-        normalize(r.name)   === normedName
+        normalize(r.symbol) === normedSym || normalize(r.name) === normedName
     );
 
     if (hit) {
-      const inList  = coinList.find((c) => c.id === hit.id);
+      const inList = coinList.find((c) => c.id === hit.id);
       const solAddr = inList?.platforms?.["solana"] ?? null;
 
       if (solAddr) {
         return listingResult(
           "possible_impersonator",
           `Uses the name or symbol of ${hit.name} (${hit.symbol.toUpperCase()}) — official Solana contract differs (${solAddr.slice(0, 8)}…).`,
-          hit
+          hit,
+          hasLookalikes ? allLookalikes : null
         );
       }
-      // The CoinGecko-listed coin exists only on another chain
       if (inList) {
         return listingResult(
           "possible_impersonator",
           `Name or symbol matches ${hit.name} (${hit.symbol.toUpperCase()}), which has no listed Solana address.`,
-          hit
+          hit,
+          hasLookalikes ? allLookalikes : null
         );
       }
     }
   }
 
-  // 6. No match — unlisted
+  // 7. No match — unlisted. Still report lookalikes as a warning if found.
   return {
     verdict: "unlisted",
-    verdictDetails: "No match by address, name, or symbol in CoinGecko's listings. Unlisted does not mean unsafe — proceed with caution.",
+    verdictDetails:
+      "No match by address, name, or symbol in CoinGecko's listings. Unlisted does not mean unsafe — proceed with caution.",
     listedCoin: null,
+    lookalikesFound: hasLookalikes ? allLookalikes : null,
   };
 }
 

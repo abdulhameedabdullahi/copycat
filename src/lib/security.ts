@@ -2,6 +2,7 @@ import { THRESHOLDS } from "@/config/thresholds";
 import type { SecurityCheck, CheckStatus, CheckEvidence, TokenExtension, TokenMetadata, HolderOwnerConcentration, IdentityVerdict } from "@/types";
 import type { TokenSecurityInfo, PoolData, TradeData } from "./coingecko";
 import type { MintAccountInfo, LargestHolder, RawToken2022Extension } from "./solana";
+import type { LookalikChar } from "./identity";
 
 const KNOWN_QUOTE_MINTS = new Set([
   "So11111111111111111111111111111111111111112",         // Wrapped SOL
@@ -29,6 +30,7 @@ export interface SecurityInputs {
   holderOwners: HolderOwnerConcentration | null;
   verdict: IdentityVerdict;
   tradeData: TradeData | null;
+  lookalikesFound?: LookalikChar[] | null;
 }
 
 function resolveAuthority(
@@ -312,6 +314,21 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     checks.push(check("metadata_mutability", "Metadata", status, rawVal, {
       rawValue: rawVal,
       authorityAddress: md.updateAuthority ?? undefined,
+      dataSource: "Solana RPC",
+      observedAt,
+    }));
+  }
+
+  // ── Lookalike characters ──────────────────────────────────────────────────
+  if (inputs.lookalikesFound?.length) {
+    const charDesc = inputs.lookalikesFound
+      .map((l) => {
+        const cp = l.original.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+        return `"${l.original}" (U+${cp}→"${l.normalized}", pos ${l.position} in ${l.field})`;
+      })
+      .join("; ");
+    checks.push(check("lookalike_chars", "Lookalike characters", "warning", charDesc, {
+      rawValue: charDesc,
       dataSource: "Solana RPC",
       observedAt,
     }));
