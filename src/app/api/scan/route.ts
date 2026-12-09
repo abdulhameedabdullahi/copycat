@@ -7,6 +7,7 @@ import { computeScore } from "@/lib/scoring";
 import { generateExplanations } from "@/lib/ai";
 import { cache } from "@/lib/cache";
 import { THRESHOLDS } from "@/config/thresholds";
+import { ipLimiter, getClientIp } from "@/lib/ratelimit";
 import type { TokenScanResult, ApiScanResponse, ApiErrorResponse, TokenMetadata, PoolSummary } from "@/types";
 
 export const maxDuration = 30;
@@ -169,6 +170,15 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse<ApiScanResponse | ApiErrorResponse>> {
+  const ip = getClientIp(req);
+  const rl = ipLimiter.check(ip);
+  if (!rl.ok) {
+    return NextResponse.json(
+      { success: false, error: `Rate limit reached. Try again in ${rl.retryAfter}s.` },
+      { status: 429 }
+    );
+  }
+
   const mint = req.nextUrl.searchParams.get("mint")?.trim();
 
   if (!mint) {

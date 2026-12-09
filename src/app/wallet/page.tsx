@@ -171,22 +171,27 @@ function TokenRowItem({ row }: { row: TokenRow }) {
         <VerdictBadge verdict={scan.verdict} />
       </div>
 
-      {/* Risk label */}
-      <div className="shrink-0">
+      {/* Risk label + Quick check note */}
+      <div className="shrink-0 flex flex-col items-end gap-0.5">
         <span className={`inline-block px-2 py-0.5 rounded-[2px] type-label text-[10px] ${labelBgClass(scan.score.label)}`}>
           {scan.score.label}
         </span>
+        <span className="type-label text-[9px] text-ink-muted leading-none hidden sm:block">
+          Quick check
+        </span>
       </div>
 
-      {/* Arrow */}
-      <svg
-        viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
-        strokeWidth="2" strokeLinecap="square" className="text-ink-muted group-hover:text-ink transition-colors shrink-0"
-        aria-hidden="true"
-      >
-        <line x1="5" y1="12" x2="19" y2="12" />
-        <polyline points="12 5 19 12 12 19" />
-      </svg>
+      {/* Full report link hint + arrow */}
+      <div className="flex items-center gap-1 text-ink-muted group-hover:text-ink transition-colors shrink-0">
+        <span className="type-label text-[10px] hidden sm:inline whitespace-nowrap">Full report</span>
+        <svg
+          viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+          strokeWidth="2" strokeLinecap="square" aria-hidden="true"
+        >
+          <line x1="5" y1="12" x2="19" y2="12" />
+          <polyline points="12 5 19 12 12 19" />
+        </svg>
+      </div>
     </a>
   );
 }
@@ -224,6 +229,7 @@ export default function WalletPage() {
   const [aiDone, setAiDone] = useState(false);
   const [connectingWallet, setConnectingWallet] = useState<string | null>(null);
   const [detected, setDetected] = useState({ phantom: false, solflare: false, backpack: false });
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setDetected({
@@ -231,6 +237,7 @@ export default function WalletPage() {
       solflare: !!getSolflareProvider(),
       backpack: !!getBackpackProvider(),
     });
+    return () => { abortRef.current?.abort(); };
   }, []);
 
   // ── Portfolio stats (derived) ─────────────────────────────────────────────
@@ -320,6 +327,11 @@ export default function WalletPage() {
   // ── Start scan ────────────────────────────────────────────────────────────
 
   const startScan = useCallback(async (addr: string) => {
+    // Cancel any in-progress scan
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+
     setAddress(addr);
     setPhase("loading");
     setPageError(null);
@@ -329,8 +341,10 @@ export default function WalletPage() {
     setAiDone(false);
 
     try {
-      const res = await fetch(`/api/wallet?wallet=${encodeURIComponent(addr)}`);
-      const json = await res.json() as
+      const walletRes = await fetch(`/api/wallet?wallet=${encodeURIComponent(addr)}`, {
+        signal: abort.signal,
+      });
+      const json = (await walletRes.json()) as
         | { success: true; tokens: { mint: string; balance: number }[]; skipped: number }
         | { success: false; error: string; redirect?: string };
 
@@ -355,26 +369,72 @@ export default function WalletPage() {
       setScanRows(walletTokens.map(({ mint, balance }) => ({ mint, balance, result: null, failed: false })));
       setPhase("scanning");
 
-      // Fire all quickscans in parallel; update row as each resolves
-      walletTokens.forEach(({ mint }) => {
-        fetch(`/api/quickscan?mint=${encodeURIComponent(mint)}`)
-          .then((r) => r.json())
-          .then((scanJson: { success: boolean; data?: QuickScanResult }) => {
-            setScanRows((prev) =>
-              prev.map((row) =>
-                row.mint === mint
-                  ? { ...row, result: scanJson.success && scanJson.data ? scanJson.data : null, failed: !scanJson.success || !scanJson.data }
-                  : row
-              )
-            );
-          })
-          .catch(() => {
-            setScanRows((prev) =>
-              prev.map((row) => (row.mint === mint ? { ...row, failed: true } : row))
-            );
-          });
+      // Batch scan via SSE stream
+      const batchRes = await fetch("/api/quickscan/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mints: walletTokens.map((t) => t.mint) }),
+        signal: abort.signal,
       });
-    } catch {
+
+      if (!batchRes.ok) {
+        const errJson = (await batchRes.json().catch(() => ({}))) as { error?: string };
+        setPhase("error");
+        setPageError(errJson.error ?? "Scan failed. Please try again.");
+        return;
+      }
+
+      if (!batchRes.body) throw new Error("No response body");
+
+      const reader = batchRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+
+          // SSE events are separated by double newline
+          const events = buffer.split("\n\n");
+          buffer = events.pop() ?? "";
+
+          for (const event of events) {
+            if (!event.trim()) continue;
+            const dataLine = event.split("\n").find((l) => l.startsWith("data: "));
+            if (!dataLine) continue;
+
+            let payload: { chunk?: QuickScanResult[]; done?: boolean; error?: string };
+            try {
+              payload = JSON.parse(dataLine.slice(6)) as typeof payload;
+            } catch {
+              continue;
+            }
+
+            if (payload.error) {
+              setPhase("error");
+              setPageError(payload.error);
+              return;
+            }
+            if (Array.isArray(payload.chunk)) {
+              const chunkMap = new Map(payload.chunk.map((r) => [r.mint, r]));
+              setScanRows((prev) =>
+                prev.map((row) => {
+                  const r = chunkMap.get(row.mint);
+                  return r ? { ...row, result: r } : row;
+                })
+              );
+            }
+            if (payload.done) return;
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
       setPhase("error");
       setPageError("Failed to load wallet. Please try again.");
     }
@@ -427,6 +487,7 @@ export default function WalletPage() {
   }, [inputValue, startScan]);
 
   const handleClear = useCallback(() => {
+    abortRef.current?.abort();
     setPhase("input");
     setAddress(null);
     setScanRows([]);

@@ -498,6 +498,67 @@ export async function getWalletTokens(walletAddress: string): Promise<WalletToke
   }
 }
 
+// ── Batch mint account lookup ─────────────────────────────────────────────────
+
+export async function batchGetMintAccounts(
+  mints: string[]
+): Promise<Map<string, MintAccountInfo | null>> {
+  const result = new Map<string, MintAccountInfo | null>();
+  if (mints.length === 0) return result;
+
+  // Build valid pubkeys; track alignment with mints array
+  const indexed: { mint: string; pubkey: PublicKey }[] = [];
+  for (const mint of mints) {
+    try {
+      indexed.push({ mint, pubkey: new PublicKey(mint) });
+    } catch {
+      result.set(mint, null);
+    }
+  }
+  if (indexed.length === 0) return result;
+
+  const conn = getConnection();
+  const pubkeys = indexed.map(({ pubkey }) => pubkey);
+
+  try {
+    const res = await rpcLimiter.run(() => conn.getMultipleParsedAccounts(pubkeys));
+
+    for (let i = 0; i < indexed.length; i++) {
+      const { mint } = indexed[i];
+      const info = res.value[i] as { data?: unknown } | null | undefined;
+
+      if (!info?.data || typeof info.data !== "object" || !("parsed" in info.data)) {
+        result.set(mint, null);
+        continue;
+      }
+
+      const parsed = info.data as unknown as ParsedAccountData;
+      if (parsed.parsed?.type !== "mint") {
+        result.set(mint, null);
+        continue;
+      }
+
+      const mintData = parsed.parsed.info;
+      result.set(mint, {
+        mintAuthority: mintData.mintAuthority ?? null,
+        freezeAuthority: mintData.freezeAuthority ?? null,
+        supply: mintData.supply ?? null,
+        decimals: mintData.decimals ?? null,
+        isInitialized: mintData.isInitialized ?? false,
+        program: parsed.program,
+        extensions: mintData.extensions ?? [],
+      });
+    }
+  } catch (err) {
+    console.error("[Copycat/Solana] batchGetMintAccounts failed:", err);
+    for (const { mint } of indexed) {
+      if (!result.has(mint)) result.set(mint, null);
+    }
+  }
+
+  return result;
+}
+
 export function isValidSolanaAddress(address: string): boolean {
   try {
     new PublicKey(address);

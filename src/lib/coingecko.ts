@@ -104,6 +104,29 @@ export async function getOnchainToken(mintAddress: string): Promise<OnchainToken
   );
 }
 
+export type OnchainTokenAttrs = NonNullable<NonNullable<OnchainToken["data"]>["attributes"]>;
+
+export async function getOnchainTokenMulti(
+  mints: string[]
+): Promise<Map<string, OnchainTokenAttrs>> {
+  const map = new Map<string, OnchainTokenAttrs>();
+  if (mints.length === 0) return map;
+
+  const addresses = mints.join(",");
+  const data = await cgFetch<{ data?: Array<{ id?: string; attributes?: OnchainTokenAttrs }> }>(
+    `${ONCHAIN_BASE}/networks/solana/tokens/multi/${addresses}`
+  );
+
+  for (const item of data?.data ?? []) {
+    const id = item.id ?? "";
+    const mint = id.startsWith("solana_") ? id.slice(7) : id;
+    if (mint && item.attributes) {
+      map.set(mint, item.attributes);
+    }
+  }
+  return map;
+}
+
 // ── Token security info ──────────────────────────────────────────────────────
 
 export interface TokenSecurityInfo {
