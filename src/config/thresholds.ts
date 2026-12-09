@@ -1,4 +1,4 @@
-export const SCORING_VERSION = "2.3.0";
+export const SCORING_VERSION = "2.4.0";
 
 export const THRESHOLDS = {
   // Contract authorities
@@ -29,6 +29,7 @@ export const THRESHOLDS = {
     maxPoolShareWarning: 90, // above this % of total liq in one pool → warning
     liqMcapRatioWarning: 1,  // below this % liq/mcap → warning
     volLiqRatioYoungPoolInfo: 10, // above this × vol/liq on pool <30 days → info
+    verifiedHighLiqThreshold: 250_000, // verified tokens above this total liq → downgrade liq/mcap to info
   },
 
   // Cross-pool price deviation

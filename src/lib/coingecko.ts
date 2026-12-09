@@ -132,6 +132,7 @@ export interface PoolEntry {
     name?: string;
     address?: string;
     base_token_price_usd?: string;
+    quote_token_price_usd?: string;
     reserve_in_usd?: string;
     fdv_usd?: string;
     market_cap_usd?: string;

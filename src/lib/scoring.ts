@@ -89,19 +89,28 @@ export function computeScore(
     return { ...base, label: "Not enough data" };
   }
 
-  // Critical rules for unlisted tokens
+  const failCount = checks.filter((c) => c.status === "fail").length;
+
   if (verdict === "unlisted") {
-    const hasFreezeActive = checks.some((c) => c.id === "freeze_authority" && c.status === "warning");
-    // Dangerous Token-2022 extensions on unlisted tokens → at least High
     const hasHighRiskExtensions = checks.some((c) => c.id === "token2022_risk" && c.status === "fail");
-    if (hasHighRiskExtensions) {
+    const hasFreezeActive = checks.some((c) => c.id === "freeze_authority" && c.status === "warning");
+    const hasLiqFail = checks.some((c) => c.id === "liquidity" && c.status === "fail");
+    const hasAgeFail = checks.some((c) => c.id === "pool_age" && c.status === "fail");
+
+    if (hasHighRiskExtensions || failCount >= 2) {
       const numeric = numericLabel(total);
       return { ...base, label: numeric === "Low" || numeric === "Caution" ? "High" : numeric };
     }
-    if (hasFreezeActive) {
+    if (hasFreezeActive || hasLiqFail || hasAgeFail) {
       const numeric = numericLabel(total);
       return { ...base, label: numeric === "Low" ? "Caution" : numeric };
     }
+  }
+
+  // Any fail → label can't be Low (at least Caution)
+  if (failCount > 0) {
+    const numeric = numericLabel(total);
+    return { ...base, label: numeric === "Low" ? "Caution" : numeric };
   }
 
   return { ...base, label: numericLabel(total) };

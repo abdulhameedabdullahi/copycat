@@ -20,6 +20,7 @@ function check(
 }
 
 export interface SecurityInputs {
+  mint: string;
   mintInfo: MintAccountInfo | null;
   largestHolders: LargestHolder[];
   securityInfo: TokenSecurityInfo | null;
@@ -509,8 +510,16 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
       if (lcStatus === "pass") lcStatus = "warning";
     }
     if (liqMcapRatio !== null && liqMcapRatio < THRESHOLDS.liquidityConcentration.liqMcapRatioWarning) {
-      warnings.push(`${liqMcapRatio.toFixed(2)}% liq/valuation`);
-      if (lcStatus === "pass") lcStatus = "warning";
+      const isVerifiedHighLiq =
+        inputs.verdict === "verified" &&
+        totalLiq >= THRESHOLDS.liquidityConcentration.verifiedHighLiqThreshold;
+      if (isVerifiedHighLiq) {
+        warnings.push(`${liqMcapRatio.toFixed(2)}% liq/valuation — large tokens often trade mostly on centralised exchanges`);
+        if (lcStatus === "pass") lcStatus = "info";
+      } else {
+        warnings.push(`${liqMcapRatio.toFixed(2)}% liq/valuation`);
+        if (lcStatus === "pass") lcStatus = "warning";
+      }
     }
     if (volLiqRatio > THRESHOLDS.liquidityConcentration.volLiqRatioYoungPoolInfo && ageDays0 < 30) {
       warnings.push(`${volLiqRatio.toFixed(0)}× vol/liq ratio`);
@@ -541,10 +550,16 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
     }));
   } else {
     const pricesWithLiq = eligibleForPrice
-      .map((p) => ({
-        price: parseFloat(p.attributes?.base_token_price_usd ?? "0") || 0,
-        liq: parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0,
-      }))
+      .map((p) => {
+        const isBase = p.relationships?.base_token?.data?.id === `solana_${inputs.mint}`;
+        const rawPrice = isBase
+          ? p.attributes?.base_token_price_usd
+          : p.attributes?.quote_token_price_usd;
+        return {
+          price: parseFloat(rawPrice ?? "0") || 0,
+          liq: parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0,
+        };
+      })
       .filter((x) => x.price > 0 && x.liq > 0);
 
     if (pricesWithLiq.length < 2) {
@@ -638,12 +653,23 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
 
       const tcFindings: string[] = [];
       let tcStatus: CheckStatus = "pass";
+      const isVerified = inputs.verdict === "verified";
+      const sampleNote = `based on last ${trades.length} trades`;
 
       if (top5Pct > THRESHOLDS.tradingConcentration.top5Warning) {
-        tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume (concentrated trading activity)`);
-        tcStatus = "warning";
+        if (isVerified) {
+          tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume — recent trades on large tokens are often from bots, arbitrage and aggregators (${sampleNote})`);
+          tcStatus = "info";
+        } else {
+          tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume (concentrated trading activity; ${sampleNote})`);
+          tcStatus = "warning";
+        }
       } else if (top5Pct > THRESHOLDS.tradingConcentration.top5Info) {
-        tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume`);
+        if (isVerified) {
+          tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume — recent trades on large tokens are often from bots, arbitrage and aggregators (${sampleNote})`);
+        } else {
+          tcFindings.push(`top 5 wallets: ${top5Pct.toFixed(0)}% of volume (${sampleNote})`);
+        }
         tcStatus = "info";
       }
 
@@ -655,7 +681,7 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
 
       const tcRaw = tcFindings.length > 0
         ? tcFindings.join("; ")
-        : `top 5 wallets: ${top5Pct.toFixed(0)}% of volume`;
+        : `top 5 wallets: ${top5Pct.toFixed(0)}% of volume (${sampleNote})`;
 
       checks.push(check("trading_concentration", "Trading concentration", tcStatus, tcRaw, {
         rawValue: tcRaw,
