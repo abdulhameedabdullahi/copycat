@@ -86,6 +86,7 @@ export async function searchCoins(query: string): Promise<SearchResult[]> {
 export interface OnchainToken {
   data?: {
     attributes?: {
+      address?: string;
       name?: string;
       symbol?: string;
       image_url?: string;
@@ -117,13 +118,26 @@ export async function getOnchainTokenMulti(
     `${ONCHAIN_BASE}/networks/solana/tokens/multi/${addresses}`
   );
 
+  // GeckoTerminal may lowercase addresses in the `id` field (Ethereum-style normalization).
+  // Build a case-insensitive intermediate map, then re-key with the original sent addresses
+  // so callers can always look up by the exact address they passed in.
+  const lowerToAttrs = new Map<string, OnchainTokenAttrs>();
   for (const item of data?.data ?? []) {
     const id = item.id ?? "";
-    const mint = id.startsWith("solana_") ? id.slice(7) : id;
-    if (mint && item.attributes) {
-      map.set(mint, item.attributes);
+    const idMint = id.startsWith("solana_") ? id.slice(7) : id;
+    // attributes.address is the canonical on-chain value and takes precedence over parsed id
+    const attrMint = item.attributes?.address ?? "";
+    const resolvedMint = attrMint || idMint;
+    if (resolvedMint && item.attributes) {
+      lowerToAttrs.set(resolvedMint.toLowerCase(), item.attributes);
     }
   }
+
+  for (const sentMint of mints) {
+    const attrs = lowerToAttrs.get(sentMint.toLowerCase());
+    if (attrs) map.set(sentMint, attrs);
+  }
+
   return map;
 }
 

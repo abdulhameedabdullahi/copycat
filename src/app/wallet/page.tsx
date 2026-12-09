@@ -176,7 +176,7 @@ function TokenRowItem({ row }: { row: TokenRow }) {
         <span className={`inline-block px-2 py-0.5 rounded-[2px] type-label text-[10px] ${labelBgClass(scan.score.label)}`}>
           {scan.score.label}
         </span>
-        <span className="type-label text-[9px] text-ink-muted leading-none hidden sm:block">
+        <span className="type-label text-[9px] text-ink-muted leading-none">
           Quick check
         </span>
       </div>

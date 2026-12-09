@@ -57,14 +57,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        // All three in parallel: mint account batch, CoinGecko multi-token, coin list warm-up
-        const batchFetches = await Promise.all([
+        // All three in parallel: mint account batch, CoinGecko multi-token, coin list
+        const [mintInfoMap, cgTokenMap, coinList] = await Promise.all([
           batchGetMintAccounts(mints),
           getOnchainTokenMulti(mints),
           getCoinList(),
         ] as const);
-        const mintInfoMap = batchFetches[0];
-        const cgTokenMap = batchFetches[1];
 
         // Build all results (checkIdentity calls are fast after coin list is cached)
         const results: QuickScanResult[] = await Promise.all(
@@ -76,7 +74,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             const symbol = cgData?.symbol ?? null;
             const logoUrl = cgData?.image_url ?? null;
 
-            let identity = await checkIdentity(mint, name, symbol);
+            let identity = await checkIdentity(mint, name, symbol, coinList);
             identity = detectConflict(identity, name, symbol);
 
             // Build a minimal pool entry for the liquidity check using total_reserve_in_usd

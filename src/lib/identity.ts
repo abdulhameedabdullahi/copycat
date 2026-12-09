@@ -19,9 +19,10 @@ function normalize(s: string): string {
 export async function checkIdentity(
   mintAddress: string,
   onchainName: string | null,
-  onchainSymbol: string | null
+  onchainSymbol: string | null,
+  preloadedCoinList?: CoinListEntry[]
 ): Promise<IdentityResult> {
-  const coinList = await getCoinList();
+  const coinList = preloadedCoinList ?? await getCoinList();
 
   // 1. Exact mint address match → Verified
   const exactMatch = coinList.find(
