@@ -453,25 +453,47 @@ export async function getWalletTokens(walletAddress: string): Promise<WalletToke
   try {
     const conn = getConnection();
     const pubkey = new PublicKey(walletAddress);
-    const accounts = await rpcLimiter.run(() =>
-      conn.getParsedTokenAccountsByOwner(pubkey, {
-        programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
-      })
-    );
 
-    return accounts.value
-      .map((a) => {
-        const info = a.account.data.parsed?.info;
-        const amount = info?.tokenAmount;
-        return {
-          mint: info?.mint as string,
-          balance: amount?.uiAmount ?? 0,
-          decimals: amount?.decimals ?? 0,
-        };
-      })
-      .filter((t) => t.mint && t.balance > 0);
+    const [splResult, t22Result] = await Promise.allSettled([
+      rpcLimiter.run(() =>
+        conn.getParsedTokenAccountsByOwner(pubkey, {
+          programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+        })
+      ),
+      rpcLimiter.run(() =>
+        conn.getParsedTokenAccountsByOwner(pubkey, {
+          programId: new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"),
+        })
+      ),
+    ]);
+
+    const splAccounts = splResult.status === "fulfilled" ? splResult.value.value : [];
+    const t22Accounts = t22Result.status === "fulfilled" ? t22Result.value.value : [];
+
+    const seenMints = new Set<string>();
+    const tokens: WalletToken[] = [];
+
+    for (const a of [...splAccounts, ...t22Accounts]) {
+      const info = a.account.data.parsed?.info;
+      const amount = info?.tokenAmount;
+      const mint = info?.mint as string | undefined;
+      if (!mint || seenMints.has(mint)) continue;
+
+      const decimals: number = amount?.decimals ?? 0;
+      const rawAmount: number = parseInt(amount?.amount ?? "0", 10);
+      const balance: number = amount?.uiAmount ?? 0;
+
+      if (balance <= 0) continue;
+      // Skip NFTs: 0 decimals and exactly 1 raw token
+      if (decimals === 0 && rawAmount === 1) continue;
+
+      seenMints.add(mint);
+      tokens.push({ mint, balance, decimals });
+    }
+
+    return tokens.sort((a, b) => b.balance - a.balance);
   } catch (err) {
-    console.error(`[Copycat/Solana] getWalletTokens failed for ${walletAddress}:`, err);
+    console.error("[Copycat/Solana] getWalletTokens failed:", err);
     return [];
   }
 }

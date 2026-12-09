@@ -45,7 +45,8 @@ function computeCoverage(checks: SecurityCheck[]): number {
 
 export function computeScore(
   verdict: IdentityVerdict,
-  checks: SecurityCheck[]
+  checks: SecurityCheck[],
+  coverageMin?: number
 ): RiskScoreBreakdown {
   const contract = categoryScore(checks, ["mint_authority", "freeze_authority", "token2022_risk", "metadata_mutability"]);
   const liquidity = categoryScore(checks, ["liquidity", "pool_age", "liquidity_concentration", "price_dispersion"]);
@@ -85,7 +86,7 @@ export function computeScore(
   };
 
   // Below coverage threshold → not enough data to score reliably
-  if (coverage < THRESHOLDS.coverageThreshold) {
+  if (coverage < (coverageMin ?? THRESHOLDS.coverageThreshold)) {
     return { ...base, label: "Not enough data" };
   }
 

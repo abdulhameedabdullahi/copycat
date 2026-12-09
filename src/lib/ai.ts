@@ -175,6 +175,52 @@ Only include check_id keys for findings with severity warning or fail. If none, 
   }
 }
 
+const WALLET_SYSTEM_INSTRUCTIONS = `You are Copycat, a Solana token security analyst.
+Summarise this wallet's portfolio risk in 1-2 plain-English sentences for a non-technical user.
+Never say a wallet or token is "safe". Factual language only. Under 70 words. No bullet points.`;
+
+export interface WalletStats {
+  totalScanned: number;
+  verified: number;
+  unlisted: number;
+  copycat: number;
+  conflicting: number;
+  riskyAuthorities: number;
+  highRisk: number;
+  caution: number;
+  highestRiskName: string | null;
+  highestRiskLabel: string;
+  highRiskValueUsd: number;
+}
+
+export async function generateWalletSummary(stats: WalletStats): Promise<string> {
+  try {
+    const ai = getClient();
+    const prompt = `Portfolio scan results for a Solana wallet:
+- ${stats.totalScanned} fungible tokens scanned
+- Identity breakdown: ${stats.verified} verified, ${stats.unlisted} unlisted, ${stats.copycat} possible impersonator${stats.copycat !== 1 ? "s" : ""}, ${stats.conflicting} conflicting
+- Risk labels: ${stats.highRisk} High, ${stats.caution} Caution
+- ${stats.riskyAuthorities} token${stats.riskyAuthorities !== 1 ? "s" : ""} with active mint or freeze authority
+- Highest-risk holding: <<UNTRUSTED_START>>${stats.highestRiskName ?? "unknown"}<<UNTRUSTED_END>> (${stats.highestRiskLabel})
+- $${Math.round(stats.highRiskValueUsd)} in high-risk or low-liquidity holdings
+
+Write a 1-2 sentence plain-English summary of this wallet's risk profile. No JSON, just the text.`;
+
+    const responsePromise = ai.models.generateContent({
+      model: MODEL,
+      contents: prompt,
+      config: { systemInstruction: WALLET_SYSTEM_INSTRUCTIONS },
+    });
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("timeout")), TIMEOUT_MS)
+    );
+    const response = await Promise.race([responsePromise, timeoutPromise]);
+    return (response.text ?? "").trim() || "AI summary unavailable.";
+  } catch {
+    return "AI summary unavailable.";
+  }
+}
+
 function getCategoryLabel(checkId: string): string {
   const map: Record<string, string> = {
     mint_authority: "Contract",

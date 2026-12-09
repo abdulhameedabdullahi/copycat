@@ -138,6 +138,29 @@ export interface TokenScanResult {
   };
 }
 
+export interface QuickScanResult {
+  mint: string;
+  scannedAt: string;
+  name: string | null;
+  symbol: string | null;
+  logoUrl: string | null;
+  verdict: IdentityVerdict;
+  verdictDetails: string;
+  listedCoin: {
+    id: string;
+    name: string;
+    symbol: string;
+    thumb: string | null;
+  } | null;
+  checks: SecurityCheck[];
+  extensions: TokenExtension[];
+  score: RiskScoreBreakdown;
+  marketData: {
+    priceUsd: number | null;
+    liquidityUsd: number | null;
+  };
+}
+
 export interface WalletScanResult {
   wallet: string;
   tokens: Array<{
