@@ -53,6 +53,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? `This "${sym}" token is a possible impersonator of ${scan.listedCoin?.name ?? name}. Mint: ${mint.slice(0, 8)}…`
     : `${scan.verdictDetails.slice(0, 155)}`;
 
+  const base = process.env.NEXT_PUBLIC_BASE_URL ?? "";
+  const ogImageUrl = `${base}/api/og?mint=${mint}`;
+
   return {
     title,
     description,
@@ -60,12 +63,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title,
       description,
       type: "website",
-      url: `${process.env.NEXT_PUBLIC_BASE_URL ?? ""}/scan/${mint}`,
+      url: `${base}/scan/${mint}`,
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: title }],
     },
     twitter: {
       card: "summary_large_image",
       title,
       description,
+      images: [ogImageUrl],
     },
   };
 }
