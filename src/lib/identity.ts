@@ -163,9 +163,9 @@ function infoResult(
   };
 }
 
-function isNotable(id: string, notableCoins: Map<string, NotableCoin>): boolean {
-  // Empty map means the API fetch failed — fail open (treat all as notable) to avoid false negatives
-  if (notableCoins.size === 0) return true;
+function isNotable(id: string, notableCoins: Map<string, NotableCoin>, top200Fallback: Set<string>): boolean {
+  // Empty map means the notable-coins call failed — use top-200 Solana coins as fallback
+  if (notableCoins.size === 0) return top200Fallback.has(id);
   const data = notableCoins.get(id);
   return !!data && (data.rank <= 300 || data.marketCap >= 10_000_000);
 }
@@ -226,6 +226,10 @@ export async function checkIdentity(
   // Non-notable match deferred until after steps 3–5 (which are always notable)
   let deferredInfoMatch: IdentityResult | null = null;
 
+  // Top-200 Solana coins — used for brand/edit-distance/lookalike checks AND as notability fallback
+  const top200 = topSolanaIds ?? (await getTopSolanaCoins(200));
+  const topSolanaCoins = coinList.filter((c) => c.platforms?.["solana"] && top200.has(c.id));
+
   // 2. Exact name or exact symbol collision (full coin list)
   if (normedName || normedSym) {
     const nameHit = normedName ? coinList.find((c) => normalize(c.name) === normedName) : null;
@@ -237,7 +241,7 @@ export async function checkIdentity(
       const matched = nameHit ? onchainName! : onchainSymbol!;
       const solAddr = collision.platforms?.["solana"] ?? null;
 
-      if (isNotable(collision.id, notableCoins)) {
+      if (isNotable(collision.id, notableCoins, top200)) {
         if (solAddr) {
           return listingResult(
             "possible_impersonator",
@@ -258,10 +262,6 @@ export async function checkIdentity(
       }
     }
   }
-
-  // Steps 3–4 both use the top-200 Solana coin set — fetch once
-  const top200 = topSolanaIds ?? (await getTopSolanaCoins(200));
-  const topSolanaCoins = coinList.filter((c) => c.platforms?.["solana"] && top200.has(c.id));
 
   // 3. Name contains a top-200 brand name or symbol (≥4 chars, whole-word)
   if (normedName) {
@@ -336,7 +336,7 @@ export async function checkIdentity(
       const inList = coinList.find((c) => c.id === hit.id);
       const solAddr = inList?.platforms?.["solana"] ?? null;
 
-      if (isNotable(hit.id, notableCoins)) {
+      if (isNotable(hit.id, notableCoins, top200)) {
         if (solAddr) {
           return listingResult(
             "possible_impersonator",

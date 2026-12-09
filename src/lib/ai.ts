@@ -1,7 +1,7 @@
 "use server";
 
 import { GoogleGenAI } from "@google/genai";
-import type { TokenScanResult, SecurityCheck } from "@/types";
+import type { TokenScanResult, SecurityCheck, CreatorInvestigation } from "@/types";
 import { cache } from "./cache";
 import { THRESHOLDS } from "@/config/thresholds";
 
@@ -216,6 +216,62 @@ Write a 1-2 sentence plain-English summary of this wallet's risk profile. No JSO
     );
     const response = await Promise.race([responsePromise, timeoutPromise]);
     return (response.text ?? "").trim() || "AI summary unavailable.";
+  } catch {
+    return "AI summary unavailable.";
+  }
+}
+
+const CREATOR_SYSTEM_INSTRUCTIONS = `You are Copycat, a Solana token security analyst.
+Summarise creator investigation findings in 2–3 plain-English sentences for a non-technical buyer.
+Use "investigative leads, not proof of wrongdoing" framing.
+Never say a token is "safe". Factual language only. Under 80 words. No bullet points.`;
+
+export async function generateCreatorSummary(investigation: CreatorInvestigation): Promise<string> {
+  const cacheKey = `creator-ai:${investigation.mint}:${investigation.warnings.join("|")}`;
+  const cached = cache.get<string>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const ai = getClient();
+
+    const evidence = {
+      status: investigation.status,
+      tooOldReason: investigation.tooOldReason ?? null,
+      creator: investigation.creator ? {
+        address: `${investigation.creator.address.slice(0, 8)}…`,
+        isCurrentMintAuthority: investigation.creator.isCurrentMintAuthority,
+        walletAgeDays: investigation.creator.walletAgeDays,
+        holdingPct: investigation.creator.holdingPct,
+      } : null,
+      funder: investigation.funder ? {
+        address: `${investigation.funder.address.slice(0, 8)}…`,
+        amountSol: investigation.funder.amountSol,
+        isFreshWallet: investigation.funder.isFreshWallet,
+      } : null,
+      pastLaunches: investigation.pastLaunches ? {
+        totalFound: investigation.pastLaunches.totalFound,
+        serialLauncherWarning: investigation.pastLaunches.serialLauncherWarning,
+      } : null,
+      warnings: investigation.warnings,
+    };
+
+    const prompt = `Creator investigation findings:
+${JSON.stringify(evidence, null, 2)}
+
+Write a 2–3 sentence plain-English summary. Use "investigative leads, not proof of wrongdoing" framing. No JSON — just the text.`;
+
+    const responsePromise = ai.models.generateContent({
+      model: MODEL,
+      contents: prompt,
+      config: { systemInstruction: CREATOR_SYSTEM_INSTRUCTIONS },
+    });
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("timeout")), TIMEOUT_MS)
+    );
+    const response = await Promise.race([responsePromise, timeoutPromise]);
+    const text = (response.text ?? "").trim() || "AI summary unavailable.";
+    if (text !== "AI summary unavailable.") cache.set(cacheKey, text, THRESHOLDS.cache.ai);
+    return text;
   } catch {
     return "AI summary unavailable.";
   }

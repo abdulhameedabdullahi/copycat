@@ -1,4 +1,5 @@
 import { Connection, PublicKey } from "@solana/web3.js";
+import type { ParsedTransactionWithMeta } from "@solana/web3.js";
 import type { HolderOwnerConcentration, TokenMetadata } from "@/types";
 
 function getConnection(): Connection {
@@ -631,5 +632,85 @@ export async function classifyAccount(address: string): Promise<AccountKind> {
     return { kind: "unknown" };
   } catch {
     return { kind: "unknown" };
+  }
+}
+
+// ── Creator investigation helpers ─────────────────────────────────────────────
+
+export interface SignatureEntry {
+  signature: string;
+  blockTime: number | null;
+  slot: number;
+}
+
+export async function getSignaturesPage(
+  address: string,
+  before?: string,
+  limit = 1000
+): Promise<SignatureEntry[]> {
+  try {
+    const conn = getConnection();
+    const pubkey = new PublicKey(address);
+    const sigs = await rpcLimiter.run(() =>
+      conn.getSignaturesForAddress(pubkey, { before, limit })
+    );
+    return sigs.map((s) => ({
+      signature: s.signature,
+      // blockTime may be bigint (web3.js v3) or number (v1) — normalise to seconds
+      blockTime: s.blockTime != null ? Number(s.blockTime) : null,
+      slot: s.slot != null ? Number(s.slot) : 0,
+    }));
+  } catch (err) {
+    console.error(`[Copycat/Solana] getSignaturesPage failed for ${address}:`, err);
+    return [];
+  }
+}
+
+export async function batchGetParsedTransactions(
+  signatures: string[]
+): Promise<(ParsedTransactionWithMeta | null)[]> {
+  if (signatures.length === 0) return [];
+  const conn = getConnection();
+  const BATCH = 25;
+  const results: (ParsedTransactionWithMeta | null)[] = [];
+
+  for (let i = 0; i < signatures.length; i += BATCH) {
+    const batch = signatures.slice(i, i + BATCH);
+    try {
+      const txs = await rpcLimiter.run(() =>
+        conn.getParsedTransactions(batch, { maxSupportedTransactionVersion: 0 })
+      );
+      results.push(...txs);
+    } catch (err) {
+      console.error(`[Copycat/Solana] batchGetParsedTransactions batch failed:`, err);
+      results.push(...new Array<null>(batch.length).fill(null));
+    }
+  }
+  return results;
+}
+
+export async function getOwnerTokenBalance(
+  ownerAddress: string,
+  mintAddress: string
+): Promise<{ rawAmount: bigint; decimals: number } | null> {
+  try {
+    const conn = getConnection();
+    const ownerPubkey = new PublicKey(ownerAddress);
+    const mintPubkey = new PublicKey(mintAddress);
+    const result = await rpcLimiter.run(() =>
+      conn.getParsedTokenAccountsByOwner(ownerPubkey, { mint: mintPubkey })
+    );
+    let total = BigInt(0);
+    let decimals = 0;
+    for (const { account } of result.value) {
+      const info = (account.data as unknown as { parsed?: { info?: { tokenAmount?: { amount: string; decimals: number } } } }).parsed?.info;
+      if (!info?.tokenAmount) continue;
+      total += BigInt(info.tokenAmount.amount);
+      decimals = info.tokenAmount.decimals;
+    }
+    return { rawAmount: total, decimals };
+  } catch (err) {
+    console.error(`[Copycat/Solana] getOwnerTokenBalance failed:`, err);
+    return null;
   }
 }

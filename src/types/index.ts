@@ -196,3 +196,34 @@ export interface ApiErrorResponse {
   success: false;
   error: string;
 }
+
+// ── Creator investigation ────────────────────────────────────────────────────
+
+export interface CreatorInvestigation {
+  mint: string;
+  investigatedAt: string;
+  status: "complete" | "partial" | "too_old";
+  tooOldReason?: string;
+  creator: {
+    address: string;
+    isCurrentMintAuthority: boolean;
+    walletAgeDays?: number | null;
+    firstActivityDate?: string | null;
+    holdingPct?: number | null;
+  } | null;
+  funder: {
+    address: string;
+    amountSol: number;
+    date: string;
+    isFreshWallet: boolean;
+  } | null;
+  pastLaunches: {
+    totalFound: number;
+    capReached: boolean;
+    mints: Array<{ mint: string; name?: string | null; symbol?: string | null; liquidityUsd?: number | null }>;
+    serialLauncherWarning: boolean;
+  } | null;
+  warnings: string[];
+  aiSummary?: string | null;
+  callsUsed: number;
+}

@@ -61,6 +61,24 @@ Verdict stays `unlisted`; a `name_collision` info finding is added.
 
 ---
 
+## Creator investigation (Batch 7)
+
+Triggered on-demand via "Investigate creator" button on `/scan/[mint]`.
+Cached 1 hour per mint. Never runs during the normal scan. Does not affect risk score.
+
+| Token | Mint | Status | Creator | Funder | Launches | Warnings |
+|-------|------|--------|---------|--------|----------|---------|
+| Copycat JUP (Wallet B) | `6jrU7nK32yeXFpPFfwymdP5NptaZGXW2T3VKyXhX4ChT` | complete | 264-day wallet | 0.38 SOL, fresh | 1 found | Fresh wallet created just to launch this token |
+| BEARS (fresh pump.fun) | `47nAtiqZfntxRYbpVra7rdPMjUD3pMZhk2nL3uMue4GK` | complete | 0-day wallet | 0.04 SOL, fresh | 0 found | Fresh wallet created just to launch this token |
+| BONK | `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` | too_old | — | — | — | Token too old or active to trace creation cheaply |
+| $LOAD (very fresh pump.fun) | `9V1xKW9dkRENQfwaWyA7d85vakVa9h3dRZ4Jbratpump` | partial | — | — | — | Creation tx not yet available on RPC (race condition for tokens <60s old) |
+
+**Budget**: ~7–21 RPC calls typical. Capped at 60. 25 txns per batch call.
+
+**fail-open fix (Batch 7)**: `isNotable` now uses the top-200 Solana coins as fallback when the notable-coins call fails (empty map), instead of treating every match as notable.
+
+---
+
 ## Notability gate (precision fix — Batch 6)
 
 A `possible_impersonator` verdict requires the matched CoinGecko coin to be **notable**:

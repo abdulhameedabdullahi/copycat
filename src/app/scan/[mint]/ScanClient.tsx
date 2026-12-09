@@ -7,6 +7,7 @@ import { SecurityCheckRow } from "@/components/SecurityCheckRow";
 import { AiSummary } from "@/components/AiSummary";
 import { TokenExtensionsPanel } from "@/components/TokenExtensionsPanel";
 import { MarketSection } from "@/components/MarketSection";
+import { CreatorPanel } from "@/components/CreatorPanel";
 import { formatUsd } from "@/lib/format";
 import type { TokenScanResult, StepId, StepStatus, ScanProgressEvent } from "@/types";
 
@@ -576,6 +577,9 @@ export function ScanClient({ mint }: { mint: string }) {
             )}
           </div>
         )}
+
+        {/* Creator investigation (on-demand) */}
+        <CreatorPanel mint={scan.mint} />
 
         {/* Report footer */}
         <div className="bg-surface-raised border border-line rounded-[6px] p-5 space-y-2">
