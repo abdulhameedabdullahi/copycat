@@ -2,7 +2,9 @@
 
 > **Anyone can launch a BONK. Only one is real.**
 
-**[copycat-gold.vercel.app](https://copycat-gold.vercel.app)** — Scan any Solana token before you buy.
+**Live demo → [copycat-gold.vercel.app](https://copycat-gold.vercel.app/)**
+
+Scan any Solana token before you buy.
 
 ---
 
