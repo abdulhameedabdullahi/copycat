@@ -83,6 +83,7 @@ export interface RiskScoreBreakdown {
   tradingSignals: number;
   total: number;
   label: RiskLabel;
+  labelOverrideReason?: string; // set when a safety rule raises label above what the score alone gives
   coverage: number;
   scoringVersion: string;
   missingChecks: string[];

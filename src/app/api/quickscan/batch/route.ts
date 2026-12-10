@@ -100,7 +100,12 @@ export async function POST(req: NextRequest): Promise<Response> {
             });
 
             const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);
-            const score = computeScore(identity.verdict, checks, BATCH_COVERAGE_MIN);
+            const score = computeScore(
+              identity.verdict,
+              checks,
+              BATCH_COVERAGE_MIN,
+              identity.listedCoin ? { name: identity.listedCoin.name, symbol: identity.listedCoin.symbol } : null
+            );
 
             return {
               mint,

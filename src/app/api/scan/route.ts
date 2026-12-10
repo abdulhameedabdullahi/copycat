@@ -87,7 +87,12 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
   const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);
 
   const checks = runSecurityChecks({ mint, mintInfo, largestHolders, securityInfo, pools: filteredPools, tokenMetadata, holderOwners, verdict: identity.verdict, tradeData, lookalikesFound: identity.lookalikesFound, infoMatch: identity.infoMatch });
-  const score = computeScore(identity.verdict, checks);
+  const score = computeScore(
+    identity.verdict,
+    checks,
+    undefined,
+    identity.listedCoin ? { name: identity.listedCoin.name, symbol: identity.listedCoin.symbol } : null
+  );
 
   const totalLiquidityUsd = topPools.length > 0
     ? topPools.reduce((sum, p) => {

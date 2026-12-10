@@ -46,7 +46,8 @@ function computeCoverage(checks: SecurityCheck[]): number {
 export function computeScore(
   verdict: IdentityVerdict,
   checks: SecurityCheck[],
-  coverageMin?: number
+  coverageMin?: number,
+  copycatMatch?: { name: string; symbol: string } | null
 ): RiskScoreBreakdown {
   const contract = categoryScore(checks, ["mint_authority", "freeze_authority", "token2022_risk", "metadata_mutability"]);
   const liquidity = categoryScore(checks, ["liquidity", "pool_age", "liquidity_concentration", "price_dispersion"]);
@@ -85,6 +86,21 @@ export function computeScore(
     missingChecks,
   };
 
+  // ── Copycat floor: impersonating a notable token is always High ─────────────
+  // Applied before coverage check — identity alone is enough to determine risk.
+  if (verdict === "possible_impersonator") {
+    const reason = copycatMatch
+      ? `impersonates ${copycatMatch.name} (${copycatMatch.symbol}), a major token`
+      : "impersonates a major token";
+    // Only add override reason when the numeric score wouldn't already give High
+    const numeric = numericLabel(total);
+    return {
+      ...base,
+      label: "High",
+      ...(numeric !== "High" ? { labelOverrideReason: reason } : {}),
+    };
+  }
+
   // Below coverage threshold → not enough data to score reliably
   if (coverage < (coverageMin ?? THRESHOLDS.coverageThreshold)) {
     return { ...base, label: "Not enough data" };
@@ -100,18 +116,38 @@ export function computeScore(
 
     if (hasHighRiskExtensions || failCount >= 2) {
       const numeric = numericLabel(total);
-      return { ...base, label: numeric === "Low" || numeric === "Caution" ? "High" : numeric };
+      const label: RiskLabel = numeric === "Low" || numeric === "Caution" ? "High" : numeric;
+      const reason = failCount >= 2
+        ? `unlisted with ${failCount} failed check${failCount !== 1 ? "s" : ""}`
+        : "unlisted with high-risk token extensions";
+      return { ...base, label, ...(label !== numeric ? { labelOverrideReason: reason } : {}) };
     }
     if (hasFreezeActive || hasLiqFail || hasAgeFail) {
       const numeric = numericLabel(total);
-      return { ...base, label: numeric === "Low" ? "Caution" : numeric };
+      const label: RiskLabel = numeric === "Low" ? "Caution" : numeric;
+      const reasons: string[] = [];
+      if (hasFreezeActive) reasons.push("freeze authority");
+      if (hasLiqFail) reasons.push("low liquidity");
+      if (hasAgeFail) reasons.push("new pool");
+      return {
+        ...base,
+        label,
+        ...(label !== numeric ? { labelOverrideReason: `unlisted with ${reasons.join(", ")}` } : {}),
+      };
     }
   }
 
   // Any fail → label can't be Low (at least Caution)
   if (failCount > 0) {
     const numeric = numericLabel(total);
-    return { ...base, label: numeric === "Low" ? "Caution" : numeric };
+    const label: RiskLabel = numeric === "Low" ? "Caution" : numeric;
+    return {
+      ...base,
+      label,
+      ...(label !== numeric
+        ? { labelOverrideReason: `${failCount} failed check${failCount !== 1 ? "s" : ""}` }
+        : {}),
+    };
   }
 
   return { ...base, label: numericLabel(total) };

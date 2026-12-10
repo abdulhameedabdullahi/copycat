@@ -46,6 +46,11 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
                 <span className="type-body text-ink-muted">/100</span>
               </div>
               <div className={`type-label ${cfg.textClass}`}>{score.label} risk</div>
+              {score.labelOverrideReason && (
+                <div className="type-small text-ink-muted mt-0.5 max-w-[200px]">
+                  Score {score.total}/100 · Raised to {score.label}: {score.labelOverrideReason}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -85,7 +90,7 @@ export function RiskScoreGauge({ score }: { score: RiskScoreBreakdown }) {
         ))}
       </div>
 
-      <p className="type-small text-ink-muted mt-4 opacity-50">
+      <p className="type-small text-ink-muted mt-4">
         Scoring v{score.scoringVersion}
       </p>
     </div>

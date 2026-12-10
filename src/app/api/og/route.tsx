@@ -95,6 +95,11 @@ export async function GET(req: NextRequest): Promise<Response> {
                 <span style={{ color: "#A3A79B", fontSize: "24px" }}>/100</span>
                 <span style={{ color: rc, fontSize: "24px", marginLeft: "8px" }}>{scan.score.label}</span>
               </div>
+              {scan.score.labelOverrideReason && (
+                <div style={{ color: "#A3A79B", fontSize: "15px", marginTop: "6px" }}>
+                  Raised to {scan.score.label}: {scan.score.labelOverrideReason}
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ color: "#A3A79B", fontSize: "20px" }}>Solana token security analysis</div>

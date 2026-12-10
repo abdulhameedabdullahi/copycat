@@ -1,15 +1,40 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { VerdictBadge } from "@/components/VerdictBadge";
 import { RiskScoreGauge } from "@/components/RiskScoreGauge";
 import { SecurityCheckRow } from "@/components/SecurityCheckRow";
 import { AiSummary } from "@/components/AiSummary";
 import { TokenExtensionsPanel } from "@/components/TokenExtensionsPanel";
-import { MarketSection } from "@/components/MarketSection";
-import { CreatorPanel } from "@/components/CreatorPanel";
 import { formatUsd } from "@/lib/format";
-import type { TokenScanResult, StepId, StepStatus, ScanProgressEvent } from "@/types";
+import type { TokenScanResult, StepId, StepStatus, ScanProgressEvent, RiskLabel } from "@/types";
+
+const MarketSection = dynamic(
+  () => import("@/components/MarketSection").then((m) => m.MarketSection),
+  { loading: () => <div className="bg-surface-raised border border-line rounded-[6px] p-6 h-32 animate-pulse" /> }
+);
+
+const CreatorPanel = dynamic(
+  () => import("@/components/CreatorPanel").then((m) => m.CreatorPanel),
+  { ssr: false }
+);
+
+// ── Risk label badge ──────────────────────────────────────────────────────────
+
+function RiskLabelBadge({ label }: { label: RiskLabel }) {
+  const cfg: Record<RiskLabel, string> = {
+    High: "bg-danger-soft text-danger border border-danger/20",
+    Caution: "bg-caution-soft text-caution border border-caution/20",
+    Low: "bg-lime-soft text-lime-text border border-lime/20",
+    "Not enough data": "bg-surface text-ink-muted border border-line",
+  };
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-[2px] type-label text-[11px] ${cfg[label]}`}>
+      {label} risk
+    </span>
+  );
+}
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -97,6 +122,9 @@ function buildShareText(scan: TokenScanResult): string {
   const verdict = verdictLabel[scan.verdict] ?? scan.verdict;
   const risk = scan.score.label;
   const scoreVal = Math.round(scan.score.total);
+  const overrideNote = scan.score.labelOverrideReason
+    ? ` · Raised to ${risk}: ${scan.score.labelOverrideReason}`
+    : "";
   const url = canonicalUrl(scan.mint);
 
   const sortedChecks = [...scan.checks]
@@ -123,7 +151,7 @@ function buildShareText(scan: TokenScanResult): string {
     `Mint: ${scan.mint}`,
     "",
     `Identity: ${verdict}`,
-    `Risk: ${risk} · ${scoreVal}/100`,
+    `Risk: ${risk} · ${scoreVal}/100${overrideNote}`,
     ...(topFindings ? ["", "Top findings:", topFindings] : []),
     "",
     url,
@@ -412,7 +440,10 @@ export function ScanClient({ mint }: { mint: string }) {
               />
             )}
             <div className="flex-1 min-w-0">
-              <div className="mb-3"><VerdictBadge verdict={scan.verdict} /></div>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <VerdictBadge verdict={scan.verdict} />
+                <RiskLabelBadge label={scan.score.label} />
+              </div>
               <div className="flex flex-wrap items-baseline gap-2 mb-1">
                 <h1 className="type-title text-ink">{scan.name ?? "Unknown token"}</h1>
                 {scan.symbol && <span className="type-label text-ink-muted">{scan.symbol}</span>}

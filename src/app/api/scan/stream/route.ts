@@ -249,7 +249,12 @@ export async function GET(req: NextRequest): Promise<Response> {
           lookalikesFound: identity.lookalikesFound,
           infoMatch: identity.infoMatch,
         });
-        const score = computeScore(identity.verdict, checks);
+        const score = computeScore(
+          identity.verdict,
+          checks,
+          undefined,
+          identity.listedCoin ? { name: identity.listedCoin.name, symbol: identity.listedCoin.symbol } : null
+        );
 
         const tokenAttrs = (await tokenP.catch(() => null))?.data?.attributes;
         const logoUrl = tokenAttrs?.image_url ?? null;

@@ -59,7 +59,12 @@ export async function GET(
     });
 
     const extensions = parseToken2022Extensions(mintInfo?.extensions ?? []);
-    const score = computeScore(identity.verdict, checks, QUICKSCAN_COVERAGE_MIN);
+    const score = computeScore(
+      identity.verdict,
+      checks,
+      QUICKSCAN_COVERAGE_MIN,
+      identity.listedCoin ? { name: identity.listedCoin.name, symbol: identity.listedCoin.symbol } : null
+    );
 
     const totalLiquidity = topPools.reduce((sum, p) => {
       const v = parseFloat(p.attributes?.reserve_in_usd ?? "0");
