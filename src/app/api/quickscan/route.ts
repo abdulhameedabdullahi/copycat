@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isValidSolanaAddress, getMintAccountInfo } from "@/lib/solana";
-import { getOnchainToken, getTokenPools, getTopPools } from "@/lib/coingecko";
+import { getOnchainToken, getTokenPools, getTopPools, getCoinList, buildVerifiedMints } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
 import { computeScore } from "@/lib/scoring";
@@ -43,7 +43,9 @@ export async function GET(
     let identity = await checkIdentity(mint, name, symbol);
     identity = detectConflict(identity, name, symbol);
 
-    const topPools = getTopPools(pools);
+    const coinList = await getCoinList();
+    const verifiedMints = buildVerifiedMints(coinList);
+    const { valid: topPools } = getTopPools(pools, { scannedMint: mint, verifiedMints });
     const checks = runSecurityChecks({
       mint,
       mintInfo,

@@ -250,39 +250,118 @@ export async function getTokenPools(mintAddress: string): Promise<PoolData | nul
   );
 }
 
+// Trusted Solana mint addresses – always accepted as a pool partner regardless of coin-list coverage.
+const ALWAYS_TRUSTED = new Set([
+  "So11111111111111111111111111111111111111112",    // wSOL / native SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+].map((s) => s.toLowerCase()));
+
+/** Build a Set of verified lowercase Solana mint addresses from the CoinGecko coin list. */
+export function buildVerifiedMints(coinList: CoinListEntry[]): Set<string> {
+  const set = new Set<string>(ALWAYS_TRUSTED);
+  for (const c of coinList) {
+    const sol = c.platforms?.["solana"];
+    if (sol) set.add(sol.toLowerCase());
+  }
+  return set;
+}
+
+export interface ExcludedPool {
+  name: string;
+  dex: string;
+  liquidityUsd: number;
+  reason: string;
+}
+
+export interface PoolFilterResult {
+  valid: PoolEntry[];
+  excluded: ExcludedPool[];
+}
+
 /**
- * Filter out fake/inflated pools and return the top 10 by 24h volume.
+ * Filter out fake/inflated pools and return valid pools (top 10 by 24h volume) + excluded list.
  *
- * A pool is considered fake when:
- *  - It is under 1 day old AND has > $500k reserve (suspicious new pool with no history)
- *  - It has < 10 transactions in 24h AND reserve > $1M (basically no trading, inflated reserve)
+ * A pool is excluded when ANY of the following hold:
+ *   (a) The partner token is not in the CoinGecko coin list (and not SOL/USDC/USDT)
+ *   (b) Reserve > 50× 24h volume on a pool younger than 30 days
+ *   (c) Reserve > scanned token's market cap (if known)
  */
-export function getTopPools(pools: PoolData | null): PoolEntry[] {
+export function getTopPools(
+  pools: PoolData | null,
+  options?: {
+    scannedMint?: string;
+    verifiedMints?: Set<string>;
+    scannedMarketCapUsd?: number;
+  }
+): PoolFilterResult {
   const all = pools?.data ?? [];
-  if (all.length === 0) return [];
+  if (all.length === 0) return { valid: [], excluded: [] };
 
-  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
   const now = Date.now();
+  const { scannedMint, verifiedMints, scannedMarketCapUsd } = options ?? {};
 
-  const real = all.filter((p) => {
+  const valid: PoolEntry[] = [];
+  const excluded: ExcludedPool[] = [];
+
+  for (const p of all) {
     const reserve = parseFloat(p.attributes?.reserve_in_usd ?? "0") || 0;
-    const txns = p.attributes?.transactions?.h24;
-    const totalTxns = (txns?.buys ?? 0) + (txns?.sells ?? 0);
+    const volume24h = parseFloat(p.attributes?.volume_usd?.h24 ?? "0") || 0;
     const createdAt = p.attributes?.pool_created_at;
     const ageMs = createdAt ? now - new Date(createdAt).getTime() : Infinity;
+    const ageDays = ageMs === Infinity ? null : ageMs / 86_400_000;
+    const isOldPool = ageDays !== null && ageDays > 30;
+    const name = p.attributes?.name ?? "Unknown";
+    const dex = p.relationships?.dex?.data?.id ?? "";
 
-    if (ageMs < ONE_DAY_MS && reserve > 500_000) return false;
-    if (totalTxns < 10 && reserve > 1_000_000) return false;
-    return true;
-  });
+    // ── Filter (a): partner token must be in CoinGecko coin list ────────────
+    if (verifiedMints && scannedMint) {
+      const baseId = p.relationships?.base_token?.data?.id ?? null;
+      const quoteId = p.relationships?.quote_token?.data?.id ?? null;
+      const baseMint = baseId?.startsWith("solana_") ? baseId.slice(7) : (baseId ?? null);
+      const quoteMint = quoteId?.startsWith("solana_") ? quoteId.slice(7) : (quoteId ?? null);
 
-  real.sort((a, b) => {
+      const scannedLower = scannedMint.toLowerCase();
+      const otherMint =
+        baseMint?.toLowerCase() === scannedLower ? quoteMint :
+        quoteMint?.toLowerCase() === scannedLower ? baseMint :
+        quoteMint; // fallback: treat quote as other if neither matches
+
+      if (!otherMint || !verifiedMints.has(otherMint.toLowerCase())) {
+        excluded.push({ name, dex, liquidityUsd: reserve, reason: "Paired with unlisted token" });
+        continue;
+      }
+    }
+
+    // ── Filter (b): reserve ≤ 50× 24h volume (new pools only) ──────────────
+    if (!isOldPool) {
+      if (volume24h === 0 && reserve > 1_000_000) {
+        excluded.push({ name, dex, liquidityUsd: reserve, reason: "No trading activity" });
+        continue;
+      }
+      if (volume24h > 0 && reserve > 50 * volume24h) {
+        const ratio = Math.round(reserve / volume24h);
+        excluded.push({ name, dex, liquidityUsd: reserve, reason: `Reserve is ${ratio}× 24h volume` });
+        continue;
+      }
+    }
+
+    // ── Filter (c): reserve ≤ scanned token market cap (if known) ──────────
+    if (scannedMarketCapUsd && scannedMarketCapUsd > 0 && reserve > scannedMarketCapUsd) {
+      excluded.push({ name, dex, liquidityUsd: reserve, reason: "Reserve exceeds token market cap" });
+      continue;
+    }
+
+    valid.push(p);
+  }
+
+  valid.sort((a, b) => {
     const va = parseFloat(a.attributes?.volume_usd?.h24 ?? "0") || 0;
     const vb = parseFloat(b.attributes?.volume_usd?.h24 ?? "0") || 0;
     return vb - va;
   });
 
-  return real.slice(0, 10);
+  return { valid: valid.slice(0, 10), excluded };
 }
 
 // ── Trades ───────────────────────────────────────────────────────────────────

@@ -76,10 +76,10 @@ export function computeScore(
   const missingChecks = unavailableChecks.map((c) => c.label);
 
   const base = {
-    contractAuthorities: contract.score,
-    liquidityHealth: liquidity.score,
-    holderConcentration: holder.score,
-    tradingSignals: trading.score,
+    contractAuthorities: Math.round(contract.score),
+    liquidityHealth: Math.round(liquidity.score),
+    holderConcentration: Math.round(holder.score),
+    tradingSignals: Math.round(trading.score),
     total,
     coverage,
     scoringVersion: SCORING_VERSION,

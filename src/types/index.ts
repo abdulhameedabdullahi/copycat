@@ -52,6 +52,13 @@ export interface PoolSummary {
   quoteTokenMint: string | null;
 }
 
+export interface ExcludedPoolSummary {
+  name: string;
+  dex: string;
+  liquidityUsd: number;
+  reason: string;
+}
+
 export type IdentityVerdict =
   | "verified"
   | "copycat_detected"
@@ -139,6 +146,7 @@ export interface TokenScanResult {
 
   // Top pools for the Market section
   topPools: PoolSummary[];
+  excludedPools?: ExcludedPoolSummary[];
 
   // Scoring
   score: RiskScoreBreakdown;

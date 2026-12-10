@@ -84,6 +84,45 @@ export function MarketSection({ scan }: { scan: TokenScanResult }) {
         </div>
       )}
 
+      {scan.excludedPools && scan.excludedPools.length > 0 && (
+        <details className="mb-6 group">
+          <summary className="type-small text-ink-muted cursor-pointer list-none flex items-center gap-1.5 select-none">
+            <span className="transition-transform group-open:rotate-90 inline-block">▸</span>
+            Ignored pools ({scan.excludedPools.length}): likely fake or inflated
+          </summary>
+          <div className="mt-2 overflow-x-auto -mx-1">
+            <table className="w-full text-left min-w-[420px]">
+              <thead>
+                <tr className="border-b border-line">
+                  <th className="type-label text-ink-muted pb-2 pr-3 font-medium whitespace-nowrap">DEX</th>
+                  <th className="type-label text-ink-muted pb-2 pr-3 font-medium whitespace-nowrap">Pool</th>
+                  <th className="type-label text-ink-muted pb-2 pr-3 font-medium text-right whitespace-nowrap">Reserve</th>
+                  <th className="type-label text-ink-muted pb-2 font-medium whitespace-nowrap">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scan.excludedPools.map((p, i) => (
+                  <tr key={i} className="border-b border-line last:border-0 opacity-50">
+                    <td className="type-small text-ink-muted py-1.5 pr-3 whitespace-nowrap">
+                      {formatDex(p.dex) || "—"}
+                    </td>
+                    <td className="type-address text-ink py-1.5 pr-3 text-xs whitespace-nowrap">
+                      {p.name}
+                    </td>
+                    <td className="type-small text-ink py-1.5 pr-3 text-right whitespace-nowrap">
+                      {formatUsd(p.liquidityUsd)}
+                    </td>
+                    <td className="type-small text-ink-muted py-1.5 whitespace-nowrap">
+                      {p.reason}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+
       {(liquidityChecks.length > 0 || tradingChecks.length > 0) && (
         <div className="space-y-6">
           {liquidityChecks.length > 0 && (

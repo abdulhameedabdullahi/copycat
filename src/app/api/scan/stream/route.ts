@@ -14,6 +14,10 @@ import {
   getPoolTrades,
   getPoolAddress,
   getNotableCoins,
+  getCoinList,
+  buildVerifiedMints,
+  type PoolEntry,
+  type ExcludedPool,
 } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
@@ -167,13 +171,15 @@ export async function GET(req: NextRequest): Promise<Response> {
         });
 
         // pools step
-        const poolDataP = poolsP.then((pools) => {
-          const topPools = getTopPools(pools);
+        const poolDataP = poolsP.then(async (pools) => {
+          const coinList = await getCoinList();
+          const verifiedMints = buildVerifiedMints(coinList);
+          const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints });
           emit({ type: "step", id: "pools", status: "done" });
-          return { pools, topPools, filteredPools: { data: topPools } as typeof pools };
+          return { pools, topPools, filteredPools: { data: topPools } as typeof pools, excludedPools };
         }).catch(() => {
           emit({ type: "step", id: "pools", status: "failed" });
-          return { pools: null, topPools: [] as ReturnType<typeof getTopPools>, filteredPools: null };
+          return { pools: null as null, topPools: [] as PoolEntry[], filteredPools: null as null, excludedPools: [] as ExcludedPool[] };
         });
 
         // holders step: depends on holdersP + poolDataP
@@ -219,7 +225,7 @@ export async function GET(req: NextRequest): Promise<Response> {
           mintInfo,
           extensions,
           tokenMetadata,
-          { topPools, filteredPools },
+          { topPools, filteredPools, excludedPools },
           { largeHolders, holderOwners },
           tradeData,
           securityInfo,
@@ -318,6 +324,7 @@ export async function GET(req: NextRequest): Promise<Response> {
           tokenMetadata,
           holderOwners,
           topPools: topPoolsSummary,
+          excludedPools,
           score,
           aiSummary: null,
           marketData: {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isValidSolanaAddress, getMintAccountInfo, getLargestHolders, classifyAccount, getMetaplexMetadata, getHolderOwners } from "@/lib/solana";
-import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools, getPoolTrades, getPoolAddress } from "@/lib/coingecko";
+import { getOnchainToken, getTokenSecurityInfo, getTokenPools, getTopPools, getPoolTrades, getPoolAddress, getCoinList, buildVerifiedMints } from "@/lib/coingecko";
 import { checkIdentity, detectConflict } from "@/lib/identity";
 import { runSecurityChecks, parseToken2022Extensions } from "@/lib/security";
 import { computeScore } from "@/lib/scoring";
@@ -31,7 +31,10 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
   const logoUrl = attrs?.image_url ?? null;
 
   // Compute top pools immediately so we can extract addresses for holder classification
-  const topPools = getTopPools(pools);
+  const coinList = await getCoinList();
+  const verifiedMints = buildVerifiedMints(coinList);
+  const scannedMarketCapUsd = parseFloat(attrs?.market_cap_usd ?? "0") || undefined;
+  const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints, scannedMarketCapUsd });
   const filteredPools: typeof pools = { data: topPools };
 
   // Pool addresses from CoinGecko for three-way holder PDA classification
@@ -152,6 +155,7 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
     tokenMetadata,
     holderOwners,
     topPools: topPoolsSummary,
+    excludedPools,
     score,
     aiSummary: null,
     marketData: {
