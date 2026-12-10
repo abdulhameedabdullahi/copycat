@@ -1,4 +1,4 @@
-export const SCORING_VERSION = "2.5.0";
+export const SCORING_VERSION = "2.5.1";
 
 export const THRESHOLDS = {
   // Contract authorities

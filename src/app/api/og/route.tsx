@@ -14,7 +14,8 @@ function mintShort(mint: string) {
 function verdictStyle(verdict: IdentityVerdict): { bg: string; color: string; label: string } {
   switch (verdict) {
     case "verified":              return { bg: "#2E3A16", color: "#A6DB2E", label: "Verified" };
-    case "possible_impersonator": return { bg: "#3A2222", color: "#FF6B6B", label: "Copycat" };
+    case "copycat_detected":      return { bg: "#3A2222", color: "#FF6B6B", label: "Copycat" };
+    case "possible_impersonator": return { bg: "#3A3018", color: "#F2B13B", label: "Possible copycat" };
     case "conflicting":           return { bg: "#3A3018", color: "#F2B13B", label: "Caution" };
     default:                      return { bg: "#2A2E35", color: "#9AA3B2", label: "Unlisted" };
   }
@@ -34,13 +35,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     ? new URL(process.env.NEXT_PUBLIC_BASE_URL).host
     : req.nextUrl.host;
 
-  const bg = scan?.verdict === "possible_impersonator" ? "#1A1414" : "#1C1D1A";
+  const isCopycat = scan?.verdict === "copycat_detected" || scan?.verdict === "possible_impersonator";
+  const bg = scan?.verdict === "copycat_detected" ? "#1A1414"
+    : scan?.verdict === "possible_impersonator" ? "#191710"
+    : "#1C1D1A";
   const symbol = scan ? (scan.symbol?.toUpperCase() ?? mint.slice(0, 6).toUpperCase()) : null;
   const name = scan ? (scan.name ?? "Unknown token") : null;
   const vs = scan ? verdictStyle(scan.verdict) : null;
   const scoreVal = scan ? Math.round(scan.score.total) : null;
   const rc = scan ? riskColor(scan.score.label) : null;
-  const isCopycat = scan?.verdict === "possible_impersonator";
 
   return new ImageResponse(
     (

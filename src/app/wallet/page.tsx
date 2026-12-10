@@ -302,7 +302,7 @@ export default function WalletPage() {
       total: scanRows.length,
       doneCount: done.length,
       verified: done.filter((r) => r.result!.verdict === "verified").length,
-      copycat: done.filter((r) => r.result!.verdict === "possible_impersonator").length,
+      copycat: done.filter((r) => r.result!.verdict === "copycat_detected" || r.result!.verdict === "possible_impersonator").length,
       unlisted: done.filter((r) => r.result!.verdict === "unlisted").length,
       conflicting: done.filter((r) => r.result!.verdict === "conflicting").length,
       riskyAuthorities: done.filter((r) =>

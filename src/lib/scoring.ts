@@ -86,18 +86,31 @@ export function computeScore(
     missingChecks,
   };
 
-  // ── Copycat floor: impersonating a notable token is always High ─────────────
-  // Applied before coverage check — identity alone is enough to determine risk.
-  if (verdict === "possible_impersonator") {
+  // ── Copycat floors: applied before coverage check — identity alone determines risk ──
+  if (verdict === "copycat_detected") {
+    // Exact/lookalike match against a notable token → always High
     const reason = copycatMatch
       ? `impersonates ${copycatMatch.name} (${copycatMatch.symbol}), a major token`
       : "impersonates a major token";
-    // Only add override reason when the numeric score wouldn't already give High
     const numeric = numericLabel(total);
     return {
       ...base,
       label: "High",
       ...(numeric !== "High" ? { labelOverrideReason: reason } : {}),
+    };
+  }
+
+  if (verdict === "possible_impersonator") {
+    // Brand-in-name or edit-distance match → at least Caution
+    const reason = copycatMatch
+      ? `uses the ${copycatMatch.name} name; not the official token`
+      : "possible copycat; not the official token";
+    const numeric = numericLabel(total);
+    const label: RiskLabel = numeric === "Low" ? "Caution" : numeric;
+    return {
+      ...base,
+      label,
+      ...(label !== numeric ? { labelOverrideReason: reason } : {}),
     };
   }
 

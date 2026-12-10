@@ -113,7 +113,8 @@ function canonicalUrl(mint: string): string {
 function buildShareText(scan: TokenScanResult): string {
   const verdictLabel: Record<string, string> = {
     verified: "Verified ✓",
-    possible_impersonator: "Copycat detected ⚠",
+    copycat_detected: "Copycat detected ⚠",
+    possible_impersonator: "Possible copycat ⚠",
     unlisted: "Unlisted",
     conflicting: "Caution",
   };
@@ -142,8 +143,10 @@ function buildShareText(scan: TokenScanResult): string {
     .join("\n");
 
   const header =
-    scan.verdict === "possible_impersonator"
+    scan.verdict === "copycat_detected"
       ? `⚠️ Copycat alert: this "${sym}" is NOT the real ${scan.listedCoin?.name ?? name}`
+      : scan.verdict === "possible_impersonator"
+      ? `⚠️ Possible copycat: this "${sym}" may be using the ${scan.listedCoin?.name ?? name} brand`
       : `Copycat scan: ${sym} (${name})`;
 
   return [
@@ -161,8 +164,11 @@ function buildShareText(scan: TokenScanResult): string {
 function buildXText(scan: TokenScanResult): string {
   const sym = scan.symbol ? `$${scan.symbol.toUpperCase()}` : scan.name ?? "this token";
   const url = canonicalUrl(scan.mint);
-  if (scan.verdict === "possible_impersonator") {
+  if (scan.verdict === "copycat_detected") {
     return `⚠️ Copycat detected: this "${sym}" is NOT the real ${scan.listedCoin?.name ?? sym} token. Check any Solana token before you buy: ${url}`;
+  }
+  if (scan.verdict === "possible_impersonator") {
+    return `⚠️ Possible copycat: this "${sym}" may be using the ${scan.listedCoin?.name ?? sym} brand. Check any Solana token before you buy: ${url}`;
   }
   return `Copycat checked ${sym}: ${scan.verdict === "verified" ? "Verified" : scan.score.label} · ${scan.score.label} risk. Check any Solana token before you buy: ${url}`;
 }

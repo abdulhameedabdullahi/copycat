@@ -8,8 +8,8 @@ Reference addresses and expected scan results. Keep this up to date when scoring
 
 | Label | Address | Notes |
 |-------|---------|-------|
-| Wallet A (whale) | `EXJHiMkj6NRFDfhWBMKccHNwdSpCT7tdvQeRf87yHm6T` | 30 tokens scanned; 2 copycats + 8 info matches after precision fix |
-| Wallet B (small) | `6DByueU46di4eSLW19Q5dg3oCBGL4knENTtHqVxrWA3P` | 8 tokens; 2 copycats + 2 info matches after precision fix |
+| Wallet A (whale) | `EXJHiMkj6NRFDfhWBMKccHNwdSpCT7tdvQeRf87yHm6T` | 30 tokens; JCAT (Possible copycat/Caution), RUMPAI (Possible copycat/Caution), 8 info matches |
+| Wallet B (small) | `6DByueU46di4eSLW19Q5dg3oCBGL4knENTtHqVxrWA3P` | 8 tokens; fake JUP (Copycat detected/High), USDE (Possible copycat/Caution), 2 info matches |
 
 ---
 
@@ -27,14 +27,21 @@ Reference addresses and expected scan results. Keep this up to date when scoring
 | WIF | `EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm` | verified | Low | |
 | mSOL | `mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So` | verified | Low | |
 
-### Copycat / impersonator tokens
+### Copycat / impersonator tokens (scoring v2.5.1 two-tier system)
 
-| Symbol | Mint | Expected verdict | Matches | Reason |
-|--------|------|-----------------|---------|--------|
-| Copycat JUP (Wallet B) | `6jrU7nK32yeXFpPFfwymdP5NptaZGXW2T3VKyXhX4ChT` | possible_impersonator | Jupiter (JUP) | Name "Jupiter" exact match, different mint; JUP is top-50 global |
-| $USDE (Wallet B) | *(in Wallet B)* | possible_impersonator | Ethena USDe (USDE) | Brand "USDE" in name, no Solana listing; USDe is top-50 global |
-| $RUMPAI (Wallet A) | `59LEtaZGPBYUDC8dY2wQJbFNgRsTTM594Ui1oP6UxfMe` | possible_impersonator | Official Trump (TRUMP) | Brand "TRUMP" in name; TRUMP is top-100 global |
-| $JCAT (Wallet A) | `iVvjsd5C79WVKFVdfEJbtiTNFZwx46JUZSmc8dApump` | possible_impersonator | Jupiter (JUP) | Brand "Jupiter" in name (top-200 Solana brand check) |
+**Tier 1 — `copycat_detected` → High floor** (exact name/symbol match, or lookalike characters after normalization)
+
+| Symbol | Mint | Expected verdict | Expected risk | Matches | Reason |
+|--------|------|-----------------|---------------|---------|--------|
+| Copycat JUP (Wallet B) | `6jrU7nK32yeXFpPFfwymdP5NptaZGXW2T3VKyXhX4ChT` | copycat_detected | **High** (42/100) | Jupiter (JUP) | Name "Jupiter" is an exact match; different mint → impersonates Jupiter (JUP), a major token |
+
+**Tier 2 — `possible_impersonator` → Caution floor** (brand-in-name or edit-distance match)
+
+| Symbol | Mint | Expected verdict | Expected risk | Matches | Reason |
+|--------|------|-----------------|---------------|---------|--------|
+| $JCAT (Wallet A) | `iVvjsd5C79WVKFVdfEJbtiTNFZwx46JUZSmc8dApump` | possible_impersonator | **Caution** (8/100) | Jupiter (JUP) | Name contains brand "Jupiter" (Step 3 brand-in-name); score 8 → raised to Caution: uses the Jupiter name |
+| $RUMPAI (Wallet A) | `59LEtaZGPBYUDC8dY2wQJbFNgRsTTM594Ui1oP6UxfMe` | possible_impersonator | **Caution** (38/100) | Official Trump (TRUMP) | Name contains brand "TRUMP"; score 38 is already Caution (no floor override needed) |
+| $USDE (Wallet B) | *(in Wallet B)* | possible_impersonator | **Caution** | Ethena USDe (USDE) | Brand "USDE" in name, no Solana listing; USDe is top-50 global |
 
 ### Wallet A — info matches (non-notable coin, name/ticker collision)
 
@@ -109,9 +116,20 @@ Both tests mock RPC and CoinGecko responses; no live RPC calls are made.
 
 ---
 
+## Two-tier copycat system (scoring v2.5.1)
+
+Copycat verdicts are split by match confidence:
+
+| Verdict | Match type | Risk floor | Label override reason example |
+|---------|-----------|-----------|-------------------------------|
+| `copycat_detected` | Exact name/symbol (Step 2), lookalike chars (Step 5), exact search result (Step 6) | **High** | "impersonates Jupiter (JUP), a major token" |
+| `possible_impersonator` | Brand-in-name (Step 3), edit-distance symbol (Step 4) | **Caution** | "uses the Jupiter name; not the official token" |
+
+Both floors are applied **before** the coverage check, so low-data tokens are never downgraded to "Not enough data" just because CoinGecko rate-limited.
+
 ## Notability gate (precision fix — Batch 6)
 
-A `possible_impersonator` verdict requires the matched CoinGecko coin to be **notable**:
+Both verdict tiers require the matched CoinGecko coin to be **notable**:
 - CoinGecko global market-cap rank ≤ 300, OR
 - Market cap ≥ $10M
 

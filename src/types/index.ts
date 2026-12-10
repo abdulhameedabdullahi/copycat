@@ -54,6 +54,7 @@ export interface PoolSummary {
 
 export type IdentityVerdict =
   | "verified"
+  | "copycat_detected"
   | "possible_impersonator"
   | "unlisted"
   | "conflicting";

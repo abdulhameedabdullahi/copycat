@@ -37,21 +37,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = scan.name ?? "Unknown token";
   const verdictLabel: Record<string, string> = {
     verified: "Verified",
-    possible_impersonator: "Copycat detected",
+    copycat_detected: "Copycat detected",
+    possible_impersonator: "Possible copycat",
     unlisted: "Unlisted",
     conflicting: "Caution",
   };
   const verdict = verdictLabel[scan.verdict] ?? scan.verdict;
   const risk = scan.score.label;
-  const isCopycat = scan.verdict === "possible_impersonator";
+  const matchedName = scan.listedCoin?.name ?? name;
 
-  const title = isCopycat
-    ? `⚠️ Copycat: ${sym} is NOT the real ${scan.listedCoin?.name ?? name} — Copycat`
-    : `${sym} (${name}): ${verdict} · ${risk} risk — Copycat`;
+  const title =
+    scan.verdict === "copycat_detected"
+      ? `⚠️ Copycat: ${sym} is NOT the real ${matchedName} — Copycat`
+      : scan.verdict === "possible_impersonator"
+      ? `⚠️ Possible copycat: ${sym} may use the ${matchedName} brand — Copycat`
+      : `${sym} (${name}): ${verdict} · ${risk} risk — Copycat`;
 
-  const description = isCopycat
-    ? `This "${sym}" token is a possible impersonator of ${scan.listedCoin?.name ?? name}. Mint: ${mint.slice(0, 8)}…`
-    : `${scan.verdictDetails.slice(0, 155)}`;
+  const description =
+    scan.verdict === "copycat_detected"
+      ? `This "${sym}" token is a confirmed copycat of ${matchedName}. Mint: ${mint.slice(0, 8)}…`
+      : scan.verdict === "possible_impersonator"
+      ? `This "${sym}" token may be using the ${matchedName} brand. Mint: ${mint.slice(0, 8)}…`
+      : `${scan.verdictDetails.slice(0, 155)}`;
 
   const base = process.env.NEXT_PUBLIC_BASE_URL ?? "";
   const ogImageUrl = `${base}/api/og?mint=${mint}`;

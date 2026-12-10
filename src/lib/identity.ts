@@ -244,14 +244,14 @@ export async function checkIdentity(
       if (isNotable(collision.id, notableCoins, top200)) {
         if (solAddr) {
           return listingResult(
-            "possible_impersonator",
+            "copycat_detected",
             `${matchKind} "${matched}" is an exact match for ${collision.name} (${collision.symbol.toUpperCase()}) — official Solana mint differs (${solAddr.slice(0, 8)}…).`,
             collision,
             hasLookalikes ? allLookalikes : null
           );
         }
         return listingResult(
-          "possible_impersonator",
+          "copycat_detected",
           `${matchKind} matches ${collision.name} (${collision.symbol.toUpperCase()}), which has no listed Solana address.`,
           collision,
           hasLookalikes ? allLookalikes : null
@@ -312,10 +312,9 @@ export async function checkIdentity(
 
     if (lookalikeCoin) {
       const solAddr = lookalikeCoin.platforms["solana"]!;
-      const displayField = normNameHit ? onchainName! : onchainSymbol!;
       const realSymbol = lookalikeCoin.symbol.toUpperCase();
       return listingResult(
-        "possible_impersonator",
+        "copycat_detected",
         `Looks like ${lookalikeCoin.name} (${realSymbol}) but contains lookalike characters — official mint: ${solAddr.slice(0, 8)}….`,
         lookalikeCoin,
         allLookalikes
@@ -339,15 +338,15 @@ export async function checkIdentity(
       if (isNotable(hit.id, notableCoins, top200)) {
         if (solAddr) {
           return listingResult(
-            "possible_impersonator",
-            `Uses the name or symbol of ${hit.name} (${hit.symbol.toUpperCase()}) — official Solana contract differs (${solAddr.slice(0, 8)}…).`,
+            "copycat_detected",
+            `Uses the exact name or symbol of ${hit.name} (${hit.symbol.toUpperCase()}) — official Solana contract differs (${solAddr.slice(0, 8)}…).`,
             hit,
             hasLookalikes ? allLookalikes : null
           );
         }
         if (inList) {
           return listingResult(
-            "possible_impersonator",
+            "copycat_detected",
             `Name or symbol matches ${hit.name} (${hit.symbol.toUpperCase()}), which has no listed Solana address.`,
             hit,
             hasLookalikes ? allLookalikes : null
