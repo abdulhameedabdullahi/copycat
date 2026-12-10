@@ -16,13 +16,29 @@ Copycat makes that check automatic. Paste a mint and in under ten seconds you ge
 
 ## Screenshots
 
-| Homepage | BONK — Verified |
-|----------|----------------|
-| ![Homepage: paste any Solana mint to scan](docs/screenshots/01-home.png) | ![BONK scan: Verified verdict, Low risk](docs/screenshots/03-identity.png) |
+**Scan flow**
 
-| Fake JUP — Copycat detected | Security checks detail |
-|-----------------------------|----------------------|
-| ![Fake JUP: Copycat detected, High risk](docs/screenshots/sc-fake-jup.png) | ![Security checks panel showing BONK passes](docs/screenshots/04-security.png) |
+| Homepage | Live scan — SSE streaming steps |
+|----------|---------------------------------|
+| ![Homepage](docs/screenshots/01-home.png) | ![Live scan streaming steps](docs/screenshots/02-investigation.png) |
+
+**Identity verdicts**
+
+| BONK — Verified ✓ | Fake JUP — Copycat detected ✗ |
+|-------------------|-------------------------------|
+| ![BONK: Verified verdict, Low risk, AI explanation](docs/screenshots/03-identity.png) | ![Fake JUP: Copycat detected, High risk, override reason shown](docs/screenshots/sc-fake-jup.png) |
+
+**Security checks**
+
+| BONK — all checks pass | PYUSD — active authorities flagged |
+|------------------------|-------------------------------------|
+| ![BONK security checks: mint+freeze revoked, all passed](docs/screenshots/04-security.png) | ![PYUSD security checks: mint+freeze authority warnings](docs/screenshots/05-context.png) |
+
+**Market data & sharing**
+
+| Multi-DEX pool table | Liquidity + trading checks | Share |
+|----------------------|---------------------------|-------|
+| ![Pools across Meteora, Orca, Raydium](docs/screenshots/06-pools.png) | ![Liquidity quality, cross-pool price, trading concentration, Investigate Creator](docs/screenshots/07-market.png) | ![Share dropdown: Copy link, Share on X, Copy as text](docs/screenshots/08-share.png) |
 
 ---
 
