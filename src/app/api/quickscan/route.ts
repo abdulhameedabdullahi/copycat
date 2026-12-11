@@ -45,13 +45,14 @@ export async function GET(
 
     const coinList = await getCoinList();
     const verifiedMints = buildVerifiedMints(coinList);
-    const { valid: topPools } = getTopPools(pools, { scannedMint: mint, verifiedMints });
+    const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints });
     const checks = runSecurityChecks({
       mint,
       mintInfo,
       largestHolders: [],
       securityInfo: null,
       pools: { data: topPools },
+      excludedPoolCount: excludedPools.length,
       tokenMetadata: null,
       holderOwners: null,
       verdict: identity.verdict,

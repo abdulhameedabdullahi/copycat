@@ -26,6 +26,7 @@ export interface SecurityInputs {
   largestHolders: LargestHolder[];
   securityInfo: TokenSecurityInfo | null;
   pools: PoolData | null;
+  excludedPoolCount?: number;
   tokenMetadata: TokenMetadata | null;
   holderOwners: HolderOwnerConcentration | null;
   verdict: IdentityVerdict;
@@ -350,12 +351,22 @@ export function runSecurityChecks(inputs: SecurityInputs): SecurityCheck[] {
 
   // ── Liquidity ─────────────────────────────────────────────────────────────
   const poolsData = inputs.pools?.data ?? [];
+  const allPoolsExcluded = poolsData.length === 0 && (inputs.excludedPoolCount ?? 0) > 0;
+
   if (poolsData.length === 0) {
-    checks.push(check("liquidity", "Pool liquidity", "unavailable", null, {
-      rawValue: null,
-      dataSource: "CoinGecko",
-      observedAt,
-    }));
+    if (allPoolsExcluded) {
+      checks.push(check("liquidity", "Pool liquidity", "fail", "$0 (all pools excluded)", {
+        rawValue: "$0",
+        dataSource: "CoinGecko",
+        observedAt,
+      }));
+    } else {
+      checks.push(check("liquidity", "Pool liquidity", "unavailable", null, {
+        rawValue: null,
+        dataSource: "CoinGecko",
+        observedAt,
+      }));
+    }
   } else {
     const totalLiquidity = poolsData.reduce((sum, p) => {
       const v = parseFloat(p.attributes?.reserve_in_usd ?? "0");

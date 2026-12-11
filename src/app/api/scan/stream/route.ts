@@ -251,6 +251,7 @@ export async function GET(req: NextRequest): Promise<Response> {
           largestHolders: largeHolders,
           securityInfo,
           pools: filteredPools,
+          excludedPoolCount: excludedPools.length,
           tokenMetadata,
           holderOwners,
           verdict: identity.verdict,
