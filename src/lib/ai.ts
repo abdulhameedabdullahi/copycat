@@ -46,8 +46,13 @@ const FALLBACK: AiResult = {
 function isRetryable(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   if (err.message.includes("timed out")) return true;
+  if (err.message.includes("empty response")) return true;
   const rich = err as unknown as Record<string, unknown>;
-  return rich.status === 429;
+  if (typeof rich.status === "number") {
+    if (rich.status === 429) return true;
+    if (rich.status >= 500) return true;
+  }
+  return false;
 }
 
 function logError(label: string, err: unknown): void {
@@ -86,13 +91,30 @@ async function callGemini(ai: GoogleGenAI, prompt: string): Promise<AiResult> {
   );
 
   const response = await Promise.race([responsePromise, timeoutPromise]);
-  const text = (response.text ?? "")
+
+  // response.text may throw on content-filtered responses in some SDK versions
+  let raw: string;
+  try {
+    raw = (response.text as string | null | undefined) ?? "";
+  } catch (e) {
+    throw new Error(`Gemini response text unavailable: ${e instanceof Error ? e.message : e}`);
+  }
+
+  const text = raw
     .trim()
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
     .replace(/\s*```$/i, "");
 
-  return JSON.parse(text) as AiResult;
+  if (!text) throw new Error("Gemini returned empty response");
+
+  const parsed = JSON.parse(text) as AiResult;
+
+  if (typeof parsed.summary !== "string" || typeof parsed.checkExplanations !== "object") {
+    throw new Error(`Unexpected AI response shape: ${JSON.stringify(parsed).slice(0, 200)}`);
+  }
+
+  return parsed;
 }
 
 export async function generateExplanations(

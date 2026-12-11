@@ -285,7 +285,8 @@ export interface PoolFilterResult {
  * A pool is excluded when ANY of the following hold:
  *   (a) The partner token is not in the CoinGecko coin list (and not SOL/USDC/USDT)
  *   (b) Reserve > 50× 24h volume on a pool younger than 30 days
- *   (c) Reserve > scanned token's market cap (if known)
+ *   (c) Reserve > 2× scanned token's market cap or FDV (if known)
+ *   (d) Reserve > $100k but 24h volume < 0.1% of reserve (any age, any pair)
  */
 export function getTopPools(
   pools: PoolData | null,
@@ -293,13 +294,14 @@ export function getTopPools(
     scannedMint?: string;
     verifiedMints?: Set<string>;
     scannedMarketCapUsd?: number;
+    scannedFdvUsd?: number;
   }
 ): PoolFilterResult {
   const all = pools?.data ?? [];
   if (all.length === 0) return { valid: [], excluded: [] };
 
   const now = Date.now();
-  const { scannedMint, verifiedMints, scannedMarketCapUsd } = options ?? {};
+  const { scannedMint, verifiedMints, scannedMarketCapUsd, scannedFdvUsd } = options ?? {};
 
   const valid: PoolEntry[] = [];
   const excluded: ExcludedPool[] = [];
@@ -333,6 +335,13 @@ export function getTopPools(
       }
     }
 
+    // ── Filter (d): near-zero vol/reserve — fake liquidity (any age, any pair) ─
+    if (reserve > 100_000 && volume24h < reserve * 0.001) {
+      const pct = volume24h > 0 ? ((volume24h / reserve) * 100).toFixed(3) : "0";
+      excluded.push({ name, dex, liquidityUsd: reserve, reason: `${pct}% vol/reserve (near-zero activity)` });
+      continue;
+    }
+
     // ── Filter (b): reserve ≤ 50× 24h volume (new pools only) ──────────────
     if (!isOldPool) {
       if (volume24h === 0 && reserve > 1_000_000) {
@@ -346,9 +355,11 @@ export function getTopPools(
       }
     }
 
-    // ── Filter (c): reserve ≤ scanned token market cap (if known) ──────────
-    if (scannedMarketCapUsd && scannedMarketCapUsd > 0 && reserve > scannedMarketCapUsd) {
-      excluded.push({ name, dex, liquidityUsd: reserve, reason: "Reserve exceeds token market cap" });
+    // ── Filter (c): reserve ≤ 2× token valuation (market cap, then FDV) ────
+    const valuation = (scannedMarketCapUsd && scannedMarketCapUsd > 0 ? scannedMarketCapUsd : 0)
+      || (scannedFdvUsd && scannedFdvUsd > 0 ? scannedFdvUsd : 0);
+    if (valuation > 0 && reserve > 2 * valuation) {
+      excluded.push({ name, dex, liquidityUsd: reserve, reason: "Reserve exceeds 2× token valuation" });
       continue;
     }
 

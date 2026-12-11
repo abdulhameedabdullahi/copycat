@@ -170,11 +170,14 @@ export async function GET(req: NextRequest): Promise<Response> {
           return null;
         });
 
-        // pools step
-        const poolDataP = poolsP.then(async (pools) => {
+        // pools step: waits on poolsP + tokenP (for market cap / FDV filter)
+        const poolDataP = Promise.all([poolsP, tokenP]).then(async ([pools, token]) => {
           const coinList = await getCoinList();
           const verifiedMints = buildVerifiedMints(coinList);
-          const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints });
+          const tokenAttrs = token?.data?.attributes;
+          const scannedMarketCapUsd = parseFloat(tokenAttrs?.market_cap_usd ?? "0") || undefined;
+          const scannedFdvUsd = parseFloat(tokenAttrs?.fdv_usd ?? "0") || undefined;
+          const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints, scannedMarketCapUsd, scannedFdvUsd });
           emit({ type: "step", id: "pools", status: "done" });
           return { pools, topPools, filteredPools: { data: topPools } as typeof pools, excludedPools };
         }).catch(() => {

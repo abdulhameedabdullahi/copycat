@@ -34,7 +34,8 @@ async function buildScanResult(mint: string, noCache: boolean): Promise<TokenSca
   const coinList = await getCoinList();
   const verifiedMints = buildVerifiedMints(coinList);
   const scannedMarketCapUsd = parseFloat(attrs?.market_cap_usd ?? "0") || undefined;
-  const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints, scannedMarketCapUsd });
+  const scannedFdvUsd = parseFloat(attrs?.fdv_usd ?? "0") || undefined;
+  const { valid: topPools, excluded: excludedPools } = getTopPools(pools, { scannedMint: mint, verifiedMints, scannedMarketCapUsd, scannedFdvUsd });
   const filteredPools: typeof pools = { data: topPools };
 
   // Pool addresses from CoinGecko for three-way holder PDA classification
